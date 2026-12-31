@@ -74,8 +74,7 @@ def _decode_with_av(file_path):
 
 
 def load_audio(file_path):
-    """Load a clip as mono float32 at SAMPLE_RATE. Raises AudioProcessingError
-    on anything unreadable, silent, or too short to be meaningful speech."""
+    """Load, validate, and level-normalize mono float32 audio at SAMPLE_RATE."""
     try:
         waveform, sr = librosa.load(file_path, sr=SAMPLE_RATE, mono=True)
     except Exception as librosa_exc:
@@ -107,7 +106,9 @@ def load_audio(file_path):
     if peak < 1e-4:
         raise AudioProcessingError("The recording is silent — no audio was captured.")
 
-    return waveform
+    rms = np.sqrt(np.mean(np.square(waveform)))
+    gain = np.clip(0.1 / max(float(rms), 1e-6), 0.1, 10.0)
+    return np.clip(waveform * gain, -0.99, 0.99).astype(np.float32)
 
 
 def denoise(waveform):
@@ -169,11 +170,14 @@ def extract_features(waveform_segment):
     return features
 
 
-def prepare_single(file_path):
-    """Full pipeline for Single Digit mode: load, denoise, VAD-trim to the
-    speech span, extract features. Returns (waveform_np, segments, feature_tensor)."""
+def prepare_single(file_path, apply_denoising=True):
+    """Load, optionally denoise, VAD-trim and extract Single Digit features.
+
+    Returns (waveform_np, segments, feature_tensor).
+    """
     waveform = load_audio(file_path)
-    waveform = denoise(waveform)
+    if apply_denoising:
+        waveform = denoise(waveform)
 
     segments = detect_speech_segments(waveform)
     if not segments:
@@ -186,11 +190,14 @@ def prepare_single(file_path):
     return waveform, segments, features
 
 
-def prepare_multi(file_path):
-    """Full pipeline for Multi-Digit mode: load, denoise, split into per-burst
-    VAD segments, extract features for each. Returns (waveform_np, segments, [feature_tensor, ...])."""
+def prepare_multi(file_path, apply_denoising=True):
+    """Load, optionally denoise, split on VAD bursts and extract features.
+
+    Returns (waveform_np, segments, [feature_tensor, ...]).
+    """
     waveform = load_audio(file_path)
-    waveform = denoise(waveform)
+    if apply_denoising:
+        waveform = denoise(waveform)
 
     segments = detect_speech_segments(waveform)
     if not segments:

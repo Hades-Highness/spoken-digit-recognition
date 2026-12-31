@@ -151,7 +151,7 @@ def render_error(message):
 # Prediction handlers
 # ==============================================================================
 
-def predict(file_path, mode):
+def predict(file_path, mode, apply_denoising):
     empty_plot = None
 
     if file_path is None:
@@ -162,7 +162,9 @@ def predict(file_path, mode):
 
     try:
         if mode == MODE_MULTI:
-            waveform, segments, feature_list = prepare_multi(file_path)
+            waveform, segments, feature_list = prepare_multi(
+                file_path, apply_denoising=apply_denoising
+            )
 
             results = [engine.predict(f)[:2] for f in feature_list]
             result_html = render_multi_result(results)
@@ -174,7 +176,9 @@ def predict(file_path, mode):
                 for i, (d, c) in enumerate(results)
             )
         else:
-            waveform, segments, feature_tensor = prepare_single(file_path)
+            waveform, segments, feature_tensor = prepare_single(
+                file_path, apply_denoising=apply_denoising
+            )
             digit, confidence, probs = engine.predict(feature_tensor)
             result_html = render_single_result(digit, confidence)
 
@@ -315,6 +319,11 @@ with gr.Blocks(title="DigitSense") as demo:
                 value=MODE_SINGLE,
                 label="Mode",
             )
+            denoising_toggle = gr.Checkbox(
+                value=False,
+                label="Reduce background noise",
+                info="Enable this to compare predictions with denoising.",
+            )
             audio_input = gr.Audio(
                 label="Record or upload",
                 sources=["microphone", "upload"],
@@ -337,7 +346,7 @@ with gr.Blocks(title="DigitSense") as demo:
 
     predict_button.click(
         fn=predict,
-        inputs=[audio_input, mode_selector],
+        inputs=[audio_input, mode_selector, denoising_toggle],
         outputs=[result_display, waveform_output, mel_output, probs_output],
     )
 

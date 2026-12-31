@@ -33,7 +33,8 @@ Gradio interface remain available as historical baselines.
 The v4.1 interface is an independent frontend update, not a model release, and there is no v4.1
 release tag. The v1.0 through v4.0 checkpoints remain historical baselines. DigitSense v5.0 is the
 raw-audio model for the web application's inference path; the existing Gradio interface continues
-to use the v4.0 checkpoint and its preprocessing pipeline.
+to use the v4.0 checkpoint and its preprocessing pipeline. **The current v5.0 work on
+`feature/v5.0` is experimental and is not the official v5 release.**
 
 ---
 
@@ -351,8 +352,14 @@ threshold (0.60) are rejected with a retry prompt instead of being displayed as 
 current Gradio interface continues to load the v4.0 feature-input checkpoint; the v5.0 raw-audio
 model is exported separately for the web client.
 
+The **Reduce background noise** checkbox is disabled by default because denoising can suppress
+quiet speech. Enable it to compare the same recording with the denoiser; VAD and feature extraction
+remain enabled in either setting.
+
 Inference details worth knowing:
 
+- Input audio is RMS-normalized (with bounded gain and clipping protection) before denoising and
+  VAD, matching the training data's level normalization and helping with quiet microphone input.
 - Browser recordings arrive as WebM/Opus, which libsndfile cannot read; `preprocessing.py` decodes
   them with PyAV as a fallback, so no system FFmpeg is required.
 - Silent or unreadable clips are rejected before reaching the model.
