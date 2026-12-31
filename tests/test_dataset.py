@@ -1,3 +1,5 @@
+import json
+from io import BytesIO
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,10 +9,23 @@ import dataset
 from dataset import (
     CHIME_FILENAME,
     _audio_mnist_meta,
+    _download_chime_listing,
     _has_digit_transcript,
     _move_audio_mnist_files,
     _split_chime_files,
 )
+
+
+class FakeResponse(BytesIO):
+    def __init__(self, content, link_header=""):
+        super().__init__(content)
+        self.headers = {"Link": link_header}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        return super().__exit__(exc_type, exc_value, traceback)
 
 
 class DatasetParsingTests(unittest.TestCase):
@@ -77,6 +92,40 @@ class DatasetParsingTests(unittest.TestCase):
                 )
 
             self.assertEqual((destination / source.name).read_bytes(), b"dataset")
+
+    def test_chime_listing_follows_next_page_link(self):
+        def chime_entry(index):
+            path = (
+                "CHiME3/data/audio/16kHz/backgrounds/"
+                f"BGD_150203_{index:03d}_CAF.CH1.wav"
+            )
+            return {"path": path, "type": "file", "size": 123}
+
+        next_page_url = (
+            "https://huggingface.co/api/datasets/chimechallenge/"
+            "chime3-background-noise/tree/main?limit=100&cursor=next"
+        )
+        first_page = [chime_entry(index) for index in range(10, 17)]
+        second_page = [chime_entry(index) for index in range(17, 27)]
+        responses = [
+            FakeResponse(
+                json.dumps(first_page).encode(),
+                f'<{next_page_url}>; rel="next"',
+            ),
+            FakeResponse(json.dumps(second_page).encode()),
+        ]
+
+        with mock.patch.object(
+            dataset.urllib.request, "urlopen", side_effect=responses
+        ) as urlopen:
+            downloads = _download_chime_listing()
+
+        self.assertEqual(len(downloads), 17)
+        self.assertEqual(urlopen.call_count, 2)
+        self.assertEqual(
+            urlopen.call_args_list[1].args[0].full_url,
+            next_page_url,
+        )
 
 
 if __name__ == "__main__":

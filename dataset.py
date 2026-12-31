@@ -40,7 +40,7 @@ LIBRISPEECH_URL = "https://www.openslr.org/resources/12/dev-clean.tar.gz"
 LIBRISPEECH_ARCHIVE = DOWNLOAD_DIR / "dev-clean.tar.gz"
 CHIME_API_URL = (
     "https://huggingface.co/api/datasets/chimechallenge/"
-    "chime3-background-noise/tree/main?recursive=true&expand=true"
+    "chime3-background-noise/tree/main?recursive=true&expand=true&limit=100"
 )
 CHIME_FILE_BASE_URL = (
     "https://huggingface.co/datasets/chimechallenge/chime3-background-noise/"
@@ -354,15 +354,52 @@ def _download_librispeech():
 
 
 def _download_chime_listing():
-    request = urllib.request.Request(
-        CHIME_API_URL,
-        headers={"User-Agent": "DigitSense dataset downloader"},
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            entries = json.load(response)
-    except (OSError, urllib.error.URLError, json.JSONDecodeError) as exc:
-        raise RuntimeError(f"Unable to list CHiME-3 noise files: {exc}") from exc
+    entries = []
+    next_url = CHIME_API_URL
+    visited_urls = set()
+    while next_url:
+        if next_url in visited_urls:
+            raise RuntimeError("CHiME-3 dataset index returned a pagination loop.")
+        visited_urls.add(next_url)
+        request = urllib.request.Request(
+            next_url,
+            headers={"User-Agent": "DigitSense dataset downloader"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                page_entries = json.load(response)
+                link_header = response.headers.get("Link", "")
+        except (OSError, urllib.error.URLError, json.JSONDecodeError) as exc:
+            raise RuntimeError(f"Unable to list CHiME-3 noise files: {exc}") from exc
+        if not isinstance(page_entries, list):
+            raise RuntimeError("CHiME-3 dataset index returned an invalid page.")
+        entries.extend(page_entries)
+
+        next_url = None
+        for link in link_header.split(","):
+            target, *parameters = link.split(";")
+            if not any(
+                re.fullmatch(r'\s*rel\s*=\s*"?next"?\s*', parameter)
+                for parameter in parameters
+            ):
+                continue
+            target = target.strip()
+            if not (target.startswith("<") and target.endswith(">")):
+                raise RuntimeError(
+                    "CHiME-3 dataset index returned an invalid pagination link."
+                )
+            next_url = target[1:-1]
+            parsed_url = urllib.parse.urlparse(next_url)
+            if (
+                parsed_url.scheme != "https"
+                or parsed_url.netloc != "huggingface.co"
+                or parsed_url.path
+                != "/api/datasets/chimechallenge/chime3-background-noise/tree/main"
+            ):
+                raise RuntimeError(
+                    "CHiME-3 dataset index returned an unexpected pagination URL."
+                )
+            break
 
     downloads = []
     for entry in entries:
