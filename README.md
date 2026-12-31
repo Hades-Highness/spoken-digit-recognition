@@ -261,9 +261,10 @@ matches the 63-frame feature tensor, and falls back to the PyTorch checkpoint ot
 ### 1. Get the data
 
 The loader uses **AudioMNIST** at `data/<speaker_id>/*.wav` with file names of the form
-`<digit>_<speaker_id>_<index>.wav`. If no WAV files are found, it downloads and extracts the
-official archive using `aria2c`. Install `aria2c` before training if the data is not already present
-(for example, `apt-get install aria2` in Colab/Linux or `choco install aria2` on Windows).
+`<digit>_<speaker_id>_<index>.wav`. If no WAV files are found, it shallow-clones the official
+GitHub repository and checks out only its `data/` directory. Install Git before training if the
+dataset is not already present. The current AudioMNIST loader does not use `aria2c`; that tool is
+useful for the additional HTTP archive datasets planned for the 12-class training pipeline.
 
 ```text
 data/
