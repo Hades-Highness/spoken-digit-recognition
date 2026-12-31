@@ -6,6 +6,7 @@ import {
   type CalibrationSettings,
   type InferenceResult,
 } from "./onnxInference";
+import { normalizeWaveformForModel } from "./audioNormalization";
 
 /**
  * Microphone capture and 16 kHz resampling for the listen mode.
@@ -420,7 +421,10 @@ export class AudioProcessor {
     const generation = this.generation;
     this.inFlight = true;
     try {
-      const result = await runInference(window, this.calibration);
+      const result = await runInference(
+        normalizeWaveformForModel(window),
+        this.calibration,
+      );
       // Ignore results that finish after stop()/start() so a stale window can
       // never land in a new session's history.
       if (this.running && this.generation === generation) {

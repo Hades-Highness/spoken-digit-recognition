@@ -218,6 +218,7 @@ def run_training(
         val_losses,
         {
             "version": version_name,
+            "architecture": "CommandSense-inspired residual CNN",
             "seed": SEED,
             "epochs": epochs,
             "learning_rate": lr,

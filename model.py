@@ -123,8 +123,8 @@ class FixedAdaptiveAvgPool2d(nn.Module):
         return torch.cat(rows, dim=2)
 
 
-class SpokenDigitCNN(nn.Module):
-    """Classify a one-second, mono, 16 kHz waveform directly."""
+class PreviewSpokenDigitCNN(nn.Module):
+    """Original v5.0 preview CNN retained for its existing checkpoint."""
 
     def __init__(self, num_classes=NUM_CLASSES):
         super().__init__()
@@ -161,6 +161,66 @@ class SpokenDigitCNN(nn.Module):
         with torch.autocast(device_type=waveform.device.type, enabled=False):
             features = self.feature_extractor(waveform.float())
         return self.classifier(self.conv3(self.conv2(self.conv1(features))))
+
+
+class ResidualBlock(nn.Module):
+    """Residual convolution block following the CommandSense backbone."""
+
+    def __init__(self, in_channels, out_channels, stride=1):
+        super().__init__()
+        self.conv1 = nn.Conv2d(
+            in_channels, out_channels, kernel_size=3, stride=stride, padding=1,
+            bias=False,
+        )
+        self.bn1 = nn.BatchNorm2d(out_channels)
+        self.conv2 = nn.Conv2d(
+            out_channels, out_channels, kernel_size=3, padding=1, bias=False
+        )
+        self.bn2 = nn.BatchNorm2d(out_channels)
+
+        self.shortcut = nn.Sequential()
+        if stride != 1 or in_channels != out_channels:
+            self.shortcut = nn.Sequential(
+                nn.Conv2d(
+                    in_channels, out_channels, kernel_size=1, stride=stride,
+                    bias=False,
+                ),
+                nn.BatchNorm2d(out_channels),
+            )
+
+    def forward(self, features):
+        residual = self.bn2(self.conv2(F.relu(self.bn1(self.conv1(features)))))
+        return F.relu(residual + self.shortcut(features))
+
+
+class SpokenDigitCNN(nn.Module):
+    """Classify one-second raw audio with the residual DigitSense v5.0 model."""
+
+    def __init__(self, num_classes=NUM_CLASSES):
+        super().__init__()
+        self.feature_extractor = RawAudioFeatureExtractor()
+        self.in_conv = nn.Sequential(
+            nn.Conv2d(3, 32, kernel_size=3, padding=1, bias=False),
+            nn.BatchNorm2d(32),
+            nn.ReLU(inplace=True),
+        )
+        self.layer1 = ResidualBlock(32, 64, stride=2)
+        self.layer2 = ResidualBlock(64, 128, stride=2)
+        self.layer3 = ResidualBlock(128, 256, stride=2)
+        self.global_pool = nn.AdaptiveAvgPool2d((1, 1))
+        self.dropout = nn.Dropout(0.3)
+        self.fc = nn.Linear(256, num_classes)
+
+    def forward(self, waveform):
+        with torch.autocast(device_type=waveform.device.type, enabled=False):
+            features = self.feature_extractor(waveform.float())
+        features = self.in_conv(features)
+        features = self.layer1(features)
+        features = self.layer2(features)
+        features = self.layer3(features)
+        features = self.global_pool(features)
+        features = torch.flatten(features, 1)
+        return self.fc(self.dropout(features))
 
 
 class LegacySpokenDigitCNN(nn.Module):

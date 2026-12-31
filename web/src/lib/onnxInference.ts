@@ -9,8 +9,8 @@ export const WINDOW_SAMPLES = SAMPLE_RATE;
 /** Consecutive listen-mode windows overlap by 50 percent. */
 export const HOP_SAMPLES = WINDOW_SAMPLES / 2;
 
-/** Release artifact served from the public folder. */
-export const MODEL_URL = "/models/DigitSense_v5.0.onnx";
+/** Preserved preview graph stays active until the new v5.0 is trained and validated. */
+export const MODEL_URL = "/models/DigitSense_v5.0-preview.onnx";
 
 /** Default minimum softmax confidence required to accept a digit. */
 export const CONFIDENCE_THRESHOLD = 0.6;

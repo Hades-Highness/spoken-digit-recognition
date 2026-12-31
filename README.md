@@ -27,24 +27,24 @@
 ## Project Status
 
 The v4.1 web interface is currently implemented in the `web/` directory. DigitSense v5.0 adds a
-raw-audio PyTorch model and an ONNX export path for browser/WASM inference. The v4.0 model and
-Gradio interface remain available as historical baselines.
+raw-audio PyTorch model and ONNX exports for browser/WASM and Gradio inference. The v4.0 model
+remains selectable in Gradio as a historical baseline.
 
 The v4.1 interface is an independent frontend update, not a model release, and there is no v4.1
-release tag. The v1.0 through v4.0 checkpoints remain historical baselines. DigitSense v5.0 is the
-raw-audio model for the web application's inference path. Its experimental training pipeline uses
-12 classes: digits 0–9, Silence, and Unknown. The existing Gradio interface continues to use the
-v4.0 checkpoint and its preprocessing pipeline. **The current v5.0 work on `feature/v5.0` is
-experimental and is not the official v5 release; its 12-class checkpoint has not yet been trained.**
+release tag. The v1.0 through v4.0 checkpoints remain historical baselines. The current v5.0
+training candidate uses a raw-audio, 12-class residual CNN. The previous trained CNN and its
+exports are preserved separately as **v5.0 Preview**. Gradio offers both versions alongside the
+legacy v4.0 pipeline. **The current v5.0 work on `feature/v5.0` is experimental and is not the
+official v5 release.**
 
 ---
 
 ## Overview
 
-DigitSense is a spoken digit recognition project. The experimental v5.0 PyTorch CNN
-(`SpokenDigitCNN`) accepts raw one-second audio and computes Log-Mel, delta, and delta-delta
-features inside the model. Its planned 12 outputs are digits 0–9 plus learned Silence and Unknown
-rejection classes. The project also retains its v4.0 Gradio interface and versioned training history.
+DigitSense is a spoken digit recognition project. The new v5.0 training candidate's `SpokenDigitCNN`
+accepts raw one-second audio, computes three Log-Mel feature channels in-model, and uses a residual
+CNN backbone with 12 outputs: digits 0–9, Silence, and Unknown. The prior trained CNN remains
+available as v5.0 Preview so it can be compared without overwriting its checkpoint.
 
 The current model (**v4.0**) reaches **99.72 % accuracy — 2,493 of 2,500 clips — on a
 speaker-independent test set of five speakers absent from training**, with 7 misclassifications
@@ -140,7 +140,7 @@ and the caveats that apply to its numbers.
 | v3.2 | [model_card_v3.2.md](model_cards/model_card_v3.2.md) | Dynamic features and temporal resolution |
 | v4.0 | [model_card_v4.0.md](model_cards/model_card_v4.0.md) | **Current release**: 16 kHz, 50/5/5 speaker split |
 | v4.1 | [MODEL_CARD_v4.1.md](model_cards/MODEL_CARD_v4.1.md) | Browser/WASM interface; raw-audio export pending |
-| v5.0 Preview | [model_card_v5.0-preview.md](model_cards/model_card_v5.0-preview.md) | Experimental 12-class raw-audio pipeline; not trained/released |
+| v5.0 Preview | [model_card_v5.0-preview.md](model_cards/model_card_v5.0-preview.md) | Experimental trained 12-class model; not released |
 
 Cards with completed training link back to the four artifacts in `models_data/model_v<version>/`: `report_v*.txt`
 (per-class precision / recall / F1), `history_v*.json` (per-epoch accuracy and loss), `curve_v*.png`
@@ -304,9 +304,14 @@ python train.py
 | Loss | `CrossEntropyLoss(label_smoothing=0.1)` |
 | Batch size | 64 |
 | Seed | 42 (Python, NumPy, PyTorch, CUDA) |
+| Architecture | CommandSense-style residual CNN over three Log-Mel feature channels |
 | Feature extraction | Differentiable Log-Mel + delta + delta-delta layers in the model |
 | Checkpoint selection | Best validation accuracy → `models/digitsense_v5.0.pth` |
 | Outputs | `models/digitsense_v5.0.pth`, `curve_v5.0.png`, `history_v5.0.json` |
+
+The previous CNN checkpoint, ONNX exports, browser model, and tracked history are kept under
+`v5.0-preview` names. `python train.py` writes only the new residual v5.0 checkpoint and its
+training history.
 
 The history JSON also records the configuration that produced it, under a `config` key. On CUDA,
 training uses mixed precision and cuDNN benchmarking. The cosine schedule reaches its minimum
@@ -354,24 +359,26 @@ accuracy) into `--out-dir`.
 | **Multi-Digit** | Splits the recording into one segment per detected burst and predicts a digit per segment |
 
 Both modes show the waveform (with VAD spans highlighted) and the log-mel spectrogram of the
-processed input, plus the per-digit or per-segment probabilities. Predictions below the confidence
-threshold (0.60) are rejected with a retry prompt instead of being displayed as a digit. The
-current Gradio interface continues to load the v4.0 feature-input checkpoint; the v5.0 raw-audio
-model is exported separately for the web client.
+processed input for v4.0, plus per-digit or per-segment probabilities. The model selector defaults
+to v4.0 and also offers the v5.0 PyTorch checkpoint, FP32 ONNX export, and INT8 ONNX export. The
+selected backend and device are shown in the status field and prediction details.
 
-The **Reduce background noise** checkbox is disabled by default because denoising can suppress
-quiet speech. Enable it to compare the same recording with the denoiser; VAD and feature extraction
-remain enabled in either setting.
+v4.0 keeps its VAD, feature extraction, and optional denoising behavior. The v5.0 raw-audio path
+uses the same bounded RMS normalization as training and does not apply the denoiser. In Single
+Digit mode it uses the first VAD speech span, or feeds silence to the learned rejection classes if
+no speech is detected. In Multi-Digit mode it classifies each VAD span separately. Its waveform
+plot is available, while the separate log-mel plot is only available for v4.0.
 
 Inference details worth knowing:
 
-- Input audio is RMS-normalized (with bounded gain and clipping protection) before denoising and
-  VAD, matching the training data's level normalization and helping with quiet microphone input.
+- For v4.0, input audio is RMS-normalized before denoising and VAD. For v5.0, each one-second raw
+  audio window is normalized separately to match the training pipeline.
 - Browser recordings arrive as WebM/Opus, which libsndfile cannot read; `preprocessing.py` decodes
   them with PyAV as a fallback, so no system FFmpeg is required.
-- Silent or unreadable clips are rejected before reaching the model.
-- If no usable model file is found, the UI shows an explicit error banner naming the expected
-  checkpoint path instead of failing silently.
+- v4.0 rejects silent clips before inference; v5.0 can classify them with its Silence/Unknown
+  outputs. Unreadable clips are rejected for either model version.
+- If a selected model file is missing or incompatible, Gradio shows its status and an error result
+  instead of silently switching to another v5 backend.
 
 The separate [`web/`](web/README.md) Next.js client is the v4.1 web interface. It targets ONNX
 Runtime Web with raw 16 kHz audio and WASM inference. Export the v5.0 model using the instructions
@@ -400,10 +407,12 @@ python train.py
 python export_web_onnx.py
 ```
 
-The exporter writes `onnx/digitsense_v5.0.onnx` and
-`onnx/digitsense_v5.0.int8.onnx` at opset 17. Both accept mono, normalized 16 kHz audio as
-`float32`; the batch dimension is dynamic. The legacy Gradio `inference.py` remains on v4.0 and
-does not load these raw-audio files.
+The exporter writes the new residual model to `onnx/digitsense_v5.0.onnx` and
+`onnx/digitsense_v5.0.int8.onnx` at opset 17, and copies the full-precision graph to
+`web/public/models/DigitSense_v5.0.onnx` for the Next.js client. Both graphs accept mono,
+normalized 16 kHz audio as `float32`; the batch dimension is dynamic. Gradio can select either
+export explicitly or use the v5.0 PyTorch checkpoint. The web app continues to serve
+`DigitSense_v5.0-preview.onnx` until the new v5.0 checkpoint has been trained and validated.
 
 ---
 
@@ -420,7 +429,7 @@ does not load these raw-audio files.
 - **v5.0 Preview** keeps AudioMNIST as the only positive digit source. It adds LibriSpeech
   dev-clean utterances without digit words/numerals for Unknown and CHiME-3 background recordings
   for Silence. Speech is filtered at the utterance level (the transcripts do not provide
-  word-level timestamps); neither new class has been validated through a completed training run.
+  word-level timestamps); real-world performance of the new classes has not been established.
   Speaker/session-separated splits keep recordings from the same source speaker/session together.
 - The negative examples are balanced against digit counts per split, rather than treating the
   entire larger corpus as the training set. The downloader does not clone Speech Commands.
@@ -435,14 +444,15 @@ does not load these raw-audio files.
 
 ## Reproducibility and limitations
 
-**Reproducible today:** v4.0 evaluation/inference. The v5.0 Preview training pipeline downloads and
-prepares AudioMNIST, LibriSpeech dev-clean, and CHiME-3, but a full 12-class training/export run
-has not yet been completed and the committed browser model remains a 10-output legacy artifact.
+**Reproducible today:** v4.0 evaluation/inference and the v5.0 Preview artifacts. The new residual
+v5.0 architecture is prepared for training but does not yet have a trained checkpoint. The tracked
+preview history predates the current preview checkpoint and is not its test report. Gradio can load
+v4.0 and all three backends for both v5 versions; neither v5 model is an official release.
 
 **Known gaps and limitations:**
 
 - **The v4.0 checkpoint is historical.** The current `train.py` produces a separate v5.0 raw-audio
-  checkpoint; the v4.0 checkpoint remains usable by the legacy Gradio application.
+  checkpoint; v4.0 remains selectable in Gradio as the legacy feature-input baseline.
 - **Historical checkpoints are not loadable by the current architecture.** v1.0–v3.1 used 1-channel
   log-mel, while `model.py` builds `Conv2d(in_channels=3, ...)`. Verify with
   `python -c "import torch; print(torch.load('models/digitsense_v1.0.pth')['conv1.0.weight'].shape)"`.

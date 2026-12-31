@@ -1,4 +1,10 @@
-import { SAMPLE_RATE, WINDOW_SAMPLES } from "./onnxInference";
+import {
+  HOP_SAMPLES,
+  SAMPLE_RATE,
+  WINDOW_SAMPLES,
+  type InferenceResult,
+} from "./onnxInference";
+import { normalizeWaveformForModel } from "./audioNormalization";
 
 /** Decodes a browser recording and resamples it to the model's mono rate. */
 export async function decodeRecording(blob: Blob): Promise<Float32Array> {
@@ -22,25 +28,82 @@ export async function decodeRecording(blob: Blob): Promise<Float32Array> {
   }
 }
 
-/**
- * Frames raw audio into the fixed one-second model input without speech
- * detection, trimming, or feature extraction.
- */
-export function prepareInferenceWindow(audio: Float32Array): Float32Array {
+/** Creates normalized, overlapping model windows spanning the whole recording. */
+export function prepareInferenceWindows(audio: Float32Array): Float32Array[] {
   if (audio.length === 0) {
     throw new Error("The audio recording is empty.");
   }
 
-  const window = new Float32Array(WINDOW_SAMPLES);
-  if (audio.length >= WINDOW_SAMPLES) {
-    const start = Math.floor((audio.length - WINDOW_SAMPLES) / 2);
-    window.set(audio.subarray(start, start + WINDOW_SAMPLES));
-  } else {
-    const destinationStart = Math.floor((WINDOW_SAMPLES - audio.length) / 2);
-    window.set(audio, destinationStart);
+  if (audio.length <= WINDOW_SAMPLES) {
+    const window = new Float32Array(WINDOW_SAMPLES);
+    window.set(audio);
+    return [normalizeWaveformForModel(window)];
   }
 
-  return window;
+  const lastStart = audio.length - WINDOW_SAMPLES;
+  const starts: number[] = [];
+  for (let start = 0; start <= lastStart; start += HOP_SAMPLES / 2) {
+    starts.push(start);
+  }
+  if (starts[starts.length - 1] !== lastStart) {
+    if (lastStart - starts[starts.length - 1] < HOP_SAMPLES / 2) {
+      starts[starts.length - 1] = lastStart;
+    } else {
+      starts.push(lastStart);
+    }
+  }
+
+  return starts.map((start) =>
+    normalizeWaveformForModel(
+      audio.subarray(start, start + WINDOW_SAMPLES),
+    ),
+  );
+}
+
+/** Chooses the most consistently predicted digit across overlapping windows. */
+export function selectMostConsistentPrediction(
+  results: readonly InferenceResult[],
+): InferenceResult {
+  if (results.length === 0) {
+    throw new Error("At least one window prediction is required.");
+  }
+
+  const votes = new Map<number, { count: number; confidenceTotal: number }>();
+  let unknownConfidence = 0;
+  for (const result of results) {
+    if (result.digit === "Unknown") {
+      unknownConfidence = Math.max(unknownConfidence, result.confidence);
+      continue;
+    }
+
+    const vote = votes.get(result.digit) ?? { count: 0, confidenceTotal: 0 };
+    vote.count += 1;
+    vote.confidenceTotal += result.confidence;
+    votes.set(result.digit, vote);
+  }
+
+  let winner: { digit: number; count: number; confidenceTotal: number } | null =
+    null;
+  for (const [digit, vote] of votes) {
+    if (
+      !winner ||
+      vote.count > winner.count ||
+      (vote.count === winner.count &&
+        vote.confidenceTotal / vote.count >
+          winner.confidenceTotal / winner.count)
+    ) {
+      winner = { digit, ...vote };
+    }
+  }
+
+  if (!winner) {
+    return { digit: "Unknown", confidence: unknownConfidence };
+  }
+
+  return {
+    digit: winner.digit,
+    confidence: winner.confidenceTotal / winner.count,
+  };
 }
 
 /** Downsamples audio into min/max sample pairs for an SVG waveform trace. */

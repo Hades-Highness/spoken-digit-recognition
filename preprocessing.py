@@ -73,8 +73,8 @@ def _decode_with_av(file_path):
     return np.concatenate(chunks).astype(np.float32)
 
 
-def load_audio(file_path):
-    """Load, validate, and level-normalize mono float32 audio at SAMPLE_RATE."""
+def load_audio(file_path, normalize=True, allow_silence=False):
+    """Load mono float32 audio at SAMPLE_RATE, optionally normalizing its level."""
     try:
         waveform, sr = librosa.load(file_path, sr=SAMPLE_RATE, mono=True)
     except Exception as librosa_exc:
@@ -103,12 +103,43 @@ def load_audio(file_path):
         raise AudioProcessingError("The recording contains invalid audio data.")
 
     peak = np.abs(waveform).max()
-    if peak < 1e-4:
+    if peak < 1e-4 and not allow_silence:
         raise AudioProcessingError("The recording is silent — no audio was captured.")
 
-    rms = np.sqrt(np.mean(np.square(waveform)))
-    gain = np.clip(0.1 / max(float(rms), 1e-6), 0.1, 10.0)
-    return np.clip(waveform * gain, -0.99, 0.99).astype(np.float32)
+    if normalize:
+        rms = np.sqrt(np.mean(np.square(waveform)))
+        gain = np.clip(0.1 / max(float(rms), 1e-6), 0.1, 10.0)
+        waveform = np.clip(waveform * gain, -0.99, 0.99)
+    return waveform.astype(np.float32)
+
+
+def prepare_raw_audio_windows(waveform):
+    """Make normalized, overlapping one-second windows for the v5 raw model."""
+    waveform = np.asarray(waveform, dtype=np.float32)
+    if waveform.ndim != 1 or waveform.size == 0:
+        raise AudioProcessingError("The recording has no usable mono audio.")
+    if not np.isfinite(waveform).all():
+        raise AudioProcessingError("The recording contains invalid audio data.")
+
+    last_start = max(0, waveform.size - TARGET_LENGTH)
+    hop_length = TARGET_LENGTH // 4
+    starts = list(range(0, last_start + 1, hop_length))
+    if starts[-1] != last_start:
+        if last_start - starts[-1] < hop_length:
+            starts[-1] = last_start
+        else:
+            starts.append(last_start)
+
+    windows = []
+    for start in starts:
+        window = np.zeros(TARGET_LENGTH, dtype=np.float32)
+        available = min(TARGET_LENGTH, waveform.size - start)
+        window[:available] = waveform[start : start + available]
+
+        rms = np.sqrt(np.mean(np.square(window)))
+        gain = np.clip(0.1 / max(float(rms), 1e-6), 0.1, 10.0)
+        windows.append(np.clip(window * gain, -0.99, 0.99).astype(np.float32))
+    return windows
 
 
 def denoise(waveform):

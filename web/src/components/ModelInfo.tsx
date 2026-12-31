@@ -3,7 +3,7 @@ import { DIGIT_LABELS } from "@/lib/onnxInference";
 const specs = [
   { label: "Input", value: "16 kHz mono Float32" },
   { label: "Format", value: "ONNX (WASM)" },
-  { label: "Classes", value: "10-class legacy / 12-class preview" },
+  { label: "Classes", value: "10 digits + Silence + Unknown" },
   { label: "Digit threshold", value: "0.60 default" },
 ];
 
@@ -57,10 +57,9 @@ export default function ModelInfo() {
       </div>
 
       <p className="mt-5 border-t border-white/10 pt-4 text-xs leading-5 text-text-muted">
-        The v5.0 preview architecture adds learned Silence and Unknown classes.
-        The bundled ONNX artifact is still the legacy 10-class model, so it only
-        rejects low-confidence digit predictions until a trained 12-class export
-        replaces it.
+        The preview model learns separate Silence and Unknown rejection classes.
+        Both are displayed as Unknown; low-confidence digit predictions are also
+        rejected by the configurable threshold.
       </p>
 
       <div className="mt-5 flex items-center justify-between gap-4 border-t border-white/10 pt-4 text-xs">

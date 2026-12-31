@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import shutil
 
 import onnx
 import torch
@@ -11,6 +12,7 @@ from model import NUM_CLASSES, SpokenDigitCNN, TARGET_LENGTH
 
 DEFAULT_CHECKPOINT = "models/digitsense_v5.0.pth"
 DEFAULT_OUTPUT = "onnx/digitsense_v5.0.onnx"
+WEB_MODEL_OUTPUT = "web/public/models/DigitSense_v5.0.onnx"
 OPSET_VERSION = 17
 
 
@@ -54,8 +56,11 @@ def export_model(checkpoint_path=DEFAULT_CHECKPOINT, output_path=DEFAULT_OUTPUT)
         nodes_to_exclude=["/feature_extractor/MatMul"],
     )
     onnx.checker.check_model(quantized_path)
+    os.makedirs(os.path.dirname(WEB_MODEL_OUTPUT), exist_ok=True)
+    shutil.copy2(output_path, WEB_MODEL_OUTPUT)
     print(f"Exported opset {OPSET_VERSION} model to {output_path}.")
     print(f"Exported dynamically quantized INT8 model to {quantized_path}.")
+    print(f"Updated the browser model at {WEB_MODEL_OUTPUT}.")
     return output_path, quantized_path
 
 
