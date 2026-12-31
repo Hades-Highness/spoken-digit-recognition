@@ -1,6 +1,6 @@
 import type * as OrtTypes from "onnxruntime-web";
 
-/** Native sample rate expected by the v4.1 ONNX graph. */
+/** Native sample rate expected by the V5.0 ONNX graph. */
 export const SAMPLE_RATE = 16000;
 
 /** The current web pipeline sends one second of raw mono audio per inference. */
@@ -10,7 +10,7 @@ export const WINDOW_SAMPLES = SAMPLE_RATE;
 export const HOP_SAMPLES = WINDOW_SAMPLES / 2;
 
 /** Release artifact served from the public folder. */
-export const MODEL_URL = "/models/DigitSense_v4.1.onnx";
+export const MODEL_URL = "/models/DigitSense_v5.0.onnx";
 
 /** Default minimum softmax confidence required to accept a digit. */
 export const CONFIDENCE_THRESHOLD = 0.6;
@@ -186,7 +186,7 @@ export class DigitSenseInference {
     const response = await fetch(MODEL_URL);
     if (!response.ok) {
       throw new Error(
-        `Unable to load ${MODEL_URL} (HTTP ${response.status}). Place the DigitSense v4.1 raw-audio ONNX artifact in web/public/models/.`,
+        `Unable to load ${MODEL_URL} (HTTP ${response.status}). Place the DigitSense v5.0 raw-audio ONNX artifact in web/public/models/.`,
       );
     }
 

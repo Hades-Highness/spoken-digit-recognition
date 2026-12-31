@@ -39,7 +39,7 @@ export default function Footer() {
           rel="noreferrer"
           className="transition-colors hover:text-text-main focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-hover md:justify-self-end"
         >
-          DigitSense v4.1
+          DigitSense v5.0 Preview
         </a>
       </div>
     </footer>

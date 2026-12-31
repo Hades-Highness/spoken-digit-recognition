@@ -1,7 +1,7 @@
 import type { Config } from "tailwindcss";
 
 /**
- * DigitSense v4.1 design tokens.
+ * DigitSense v5.0 design tokens.
  *
  * Tailwind CSS v4 is configured CSS-first, so this legacy config file is loaded
  * through the `@config` directive in `src/app/globals.css`. Keeping the tokens
