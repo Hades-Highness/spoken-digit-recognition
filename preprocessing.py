@@ -30,6 +30,7 @@ VAD_THRESHOLD = 0.5
 MIN_SPEECH_DURATION_MS = 100  # digits can be short bursts; keep this low
 MIN_SILENCE_DURATION_MS = 100  # gap needed to treat two bursts as separate digits
 SPEECH_PAD_MS = 30  # padding kept around each detected burst
+V5_VAD_CONTEXT_MS = 100
 
 _vad_model = None
 _mel_transform = T.MelSpectrogram(
@@ -169,6 +170,15 @@ def detect_speech_segments(waveform):
         return_seconds=False,
     )
     return [(ts["start"], ts["end"]) for ts in timestamps]
+
+
+def expand_vad_segment(waveform, start, end):
+    context_samples = SAMPLE_RATE * V5_VAD_CONTEXT_MS // 1000
+    return waveform[
+        max(0, start - context_samples) : min(
+            waveform.shape[0], end + context_samples
+        )
+    ]
 
 
 def _fix_length(waveform):

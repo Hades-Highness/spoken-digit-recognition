@@ -9,8 +9,8 @@ export const WINDOW_SAMPLES = SAMPLE_RATE;
 /** Consecutive listen-mode windows overlap by 50 percent. */
 export const HOP_SAMPLES = WINDOW_SAMPLES / 2;
 
-/** Preserved preview graph stays active until the new v5.0 is trained and validated. */
-export const MODEL_URL = "/models/DigitSense_v5.0-preview.onnx";
+/** Current trained residual v5.0 graph. */
+export const MODEL_URL = "/models/DigitSense_v5.0-shared-frontend.onnx";
 
 /** Default minimum softmax confidence required to accept a digit. */
 export const CONFIDENCE_THRESHOLD = 0.6;
@@ -167,7 +167,7 @@ export class DigitSenseInference {
       output.data.length !== MODEL_CLASS_COUNT
     ) {
       throw new Error(
-        `The model returned ${output.data.length} logits; expected either the legacy ${DIGIT_LABELS.length}-class preview or the ${MODEL_CLASS_COUNT}-class model.`,
+        `The model returned ${output.data.length} logits; expected either the legacy ${DIGIT_LABELS.length}-class model or the current ${MODEL_CLASS_COUNT}-class model.`,
       );
     }
 
@@ -192,7 +192,7 @@ export class DigitSenseInference {
     const response = await fetch(MODEL_URL);
     if (!response.ok) {
       throw new Error(
-        `Unable to load ${MODEL_URL} (HTTP ${response.status}). Place the DigitSense v5.0 raw-audio ONNX artifact in web/public/models/.`,
+        `Unable to load ${MODEL_URL} (HTTP ${response.status}). Train and export the shared-frontend DigitSense v5.0 model first.`,
       );
     }
 

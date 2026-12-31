@@ -304,7 +304,7 @@ export default function SettingsModal({
 
             <div className="flex items-center justify-between gap-4 border-t border-white/5 px-5 py-4">
               <span className="text-[11px] text-text-muted">
-                DigitSense v5.0 Preview
+                DigitSense v5.0
               </span>
 
               <button

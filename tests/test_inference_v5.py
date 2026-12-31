@@ -4,18 +4,27 @@ import numpy as np
 import torch
 
 from model import NUM_CLASSES, PreviewSpokenDigitCNN, SpokenDigitCNN
-from preprocessing import AudioProcessingError, prepare_raw_audio_windows
+from preprocessing import (
+    AudioProcessingError,
+    expand_vad_segment,
+    prepare_raw_audio_windows,
+)
 
 
 class V5RawAudioWindowTests(unittest.TestCase):
-    def test_residual_v5_and_preview_models_return_twelve_logits(self):
+    def test_residual_v5_classifies_shared_frontend_features(self):
+        features = torch.zeros(1, 3, 64, 63)
+        model = SpokenDigitCNN(num_classes=NUM_CLASSES).eval()
+        with torch.inference_mode():
+            logits = model(features)
+        self.assertEqual(tuple(logits.shape), (1, NUM_CLASSES))
+
+    def test_preview_model_still_accepts_raw_audio(self):
         waveform = torch.zeros(1, 16000)
-        for model_type in (SpokenDigitCNN, PreviewSpokenDigitCNN):
-            with self.subTest(model=model_type.__name__):
-                model = model_type(num_classes=NUM_CLASSES).eval()
-                with torch.inference_mode():
-                    logits = model(waveform)
-                self.assertEqual(tuple(logits.shape), (1, NUM_CLASSES))
+        model = PreviewSpokenDigitCNN(num_classes=NUM_CLASSES).eval()
+        with torch.inference_mode():
+            logits = model(waveform)
+        self.assertEqual(tuple(logits.shape), (1, NUM_CLASSES))
 
     def test_short_clip_is_padded_on_the_right_and_normalized(self):
         waveform = np.full(8000, 0.01, dtype=np.float32)
@@ -48,6 +57,15 @@ class V5RawAudioWindowTests(unittest.TestCase):
 
         with self.assertRaises(AudioProcessingError):
             prepare_raw_audio_windows(waveform)
+
+    def test_v5_vad_segment_keeps_100ms_context_and_clamps_to_audio(self):
+        waveform = np.arange(5000, dtype=np.float32)
+
+        padded = expand_vad_segment(waveform, 2000, 3000)
+        at_start = expand_vad_segment(waveform, 0, 500)
+
+        np.testing.assert_array_equal(padded, waveform[400:4600])
+        np.testing.assert_array_equal(at_start, waveform[:2100])
 
 
 if __name__ == "__main__":

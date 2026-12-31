@@ -13,6 +13,7 @@ from inference import (
     CONFIDENCE_THRESHOLD,
     MODEL_CHOICES,
     MODEL_V4,
+    MODEL_V5_PYTORCH,
     V5_CLASS_NAMES,
     InferenceEngine,
     ModelUnavailableError,
@@ -21,6 +22,7 @@ from inference import (
 from preprocessing import (
     AudioProcessingError,
     detect_speech_segments,
+    expand_vad_segment,
     load_audio,
     prepare_multi,
     prepare_raw_audio_windows,
@@ -55,7 +57,7 @@ def get_engine(model_choice):
     return _engines[model_choice]
 
 
-default_engine = get_engine(MODEL_V4)
+default_engine = get_engine(MODEL_V5_PYTORCH)
 
 
 # ==============================================================================
@@ -208,8 +210,7 @@ def _predict_v5_single(file_path, engine):
     segments = detect_speech_segments(_normalize_for_vad(waveform))
 
     if segments:
-        start, end = segments[0]
-        candidate_audio = waveform[start:end]
+        candidate_audio = expand_vad_segment(waveform, *segments[0])
     else:
         candidate_audio = waveform
 
@@ -229,7 +230,8 @@ def _predict_v5_multi(file_path, engine):
     results = []
     probability_rows = []
     for start, end in segments:
-        windows = prepare_raw_audio_windows(waveform[start:end])
+        segment_audio = expand_vad_segment(waveform, start, end)
+        windows = prepare_raw_audio_windows(segment_audio)
         digit, confidence, probabilities = _aggregate_v5_predictions(
             [engine.predict_raw(window) for window in windows]
         )
@@ -442,19 +444,17 @@ with gr.Blocks(title="DigitSense") as demo:
             gr.Markdown("# DigitSense")
             gr.Markdown("Spoken digit recognition")
         with gr.Column(scale=0, min_width=140):
-            gr.HTML(
-                '<div class="version-badge">v4.0 + v5.0 candidate/preview</div>'
-            )
+            gr.HTML('<div class="version-badge">v4.0 + v5.0</div>')
 
     with gr.Row():
         with gr.Column():
             model_selector = gr.Dropdown(
                 choices=list(MODEL_CHOICES),
-                value=MODEL_V4,
+                value=MODEL_V5_PYTORCH,
                 label="Model backend",
                 info=(
-                    "Compare the v5.0 residual candidate with the preserved "
-                    "v5.0 Preview and legacy v4.0."
+                    "The latest v5.0 checkpoint is selected by default; v4.0 "
+                    "remains available as a legacy baseline."
                 ),
             )
             model_status_display = gr.Textbox(

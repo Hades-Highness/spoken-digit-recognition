@@ -1,4 +1,4 @@
-"""Raw-audio DigitSense v5.0 model and the legacy v4.0 architecture."""
+"""Feature-based DigitSense v5.0 model and the legacy v4.0 architecture."""
 
 import math
 
@@ -26,7 +26,7 @@ def _mel_to_hz(mel):
 
 
 class RawAudioFeatureExtractor(nn.Module):
-    """ONNX-friendly Log-Mel, delta, and delta-delta feature extraction."""
+    """Legacy ONNX-friendly features retained for the v5.0 preview model."""
 
     def __init__(self):
         super().__init__()
@@ -194,11 +194,10 @@ class ResidualBlock(nn.Module):
 
 
 class SpokenDigitCNN(nn.Module):
-    """Classify one-second raw audio with the residual DigitSense v5.0 model."""
+    """Classify CommandSense-compatible three-channel Log-Mel features."""
 
     def __init__(self, num_classes=NUM_CLASSES):
         super().__init__()
-        self.feature_extractor = RawAudioFeatureExtractor()
         self.in_conv = nn.Sequential(
             nn.Conv2d(3, 32, kernel_size=3, padding=1, bias=False),
             nn.BatchNorm2d(32),
@@ -211,9 +210,14 @@ class SpokenDigitCNN(nn.Module):
         self.dropout = nn.Dropout(0.3)
         self.fc = nn.Linear(256, num_classes)
 
-    def forward(self, waveform):
-        with torch.autocast(device_type=waveform.device.type, enabled=False):
-            features = self.feature_extractor(waveform.float())
+    def forward(self, features):
+        if not torch.jit.is_tracing() and (
+            features.ndim != 4 or features.shape[1:3] != (3, N_MELS)
+        ):
+            raise ValueError(
+                f"Expected features shaped [batch, 3, {N_MELS}, time], "
+                f"received {tuple(features.shape)}."
+            )
         features = self.in_conv(features)
         features = self.layer1(features)
         features = self.layer2(features)
@@ -261,8 +265,12 @@ class LegacySpokenDigitCNN(nn.Module):
 
 
 if __name__ == "__main__":
+    from frontend import AudioToThreeChannelMel
+
     model = SpokenDigitCNN().eval()
+    frontend = AudioToThreeChannelMel(augment=False).eval()
     with torch.no_grad():
-        output = model(torch.randn(1, TARGET_LENGTH))
+        features = frontend(torch.zeros(1, TARGET_LENGTH, dtype=torch.int16))
+        output = model(features)
     print("DigitSense v5.0 architecture check passed.")
     print(f"Output shape: {tuple(output.shape)}")

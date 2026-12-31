@@ -1,7 +1,8 @@
-"""Model loading and prediction for DigitSense v4.0 and the v5.0 preview.
+"""Model loading and prediction for DigitSense v4.0 and the current v5.0.
 
 The v4.0 engine keeps its ONNX-first fallback behavior. Each v5.0 backend is
-selected explicitly and never falls back to a different file.
+selected explicitly and never falls back to a different file. Preview artifacts
+are archived but are not exposed as active backends.
 """
 
 import glob
@@ -12,11 +13,16 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from frontend import (
+    AudioToThreeChannelMel,
+    FRONTEND_METADATA_KEY,
+    FRONTEND_METADATA_VALUE,
+    quantize_audio_to_int16,
+)
 from model import (
     NUM_CLASSES,
     TARGET_LENGTH,
     LegacySpokenDigitCNN,
-    PreviewSpokenDigitCNN,
     SpokenDigitCNN,
 )
 
@@ -32,17 +38,11 @@ MODEL_V4 = "v4.0 (legacy)"
 MODEL_V5_PYTORCH = "v5.0 PyTorch (.pth)"
 MODEL_V5_ONNX = "v5.0 ONNX (.onnx)"
 MODEL_V5_INT8 = "v5.0 ONNX INT8 (.int8.onnx)"
-MODEL_V5_PREVIEW_PYTORCH = "v5.0 Preview PyTorch (.pth)"
-MODEL_V5_PREVIEW_ONNX = "v5.0 Preview ONNX (.onnx)"
-MODEL_V5_PREVIEW_INT8 = "v5.0 Preview ONNX INT8 (.int8.onnx)"
 MODEL_CHOICES = (
     MODEL_V4,
     MODEL_V5_PYTORCH,
     MODEL_V5_ONNX,
     MODEL_V5_INT8,
-    MODEL_V5_PREVIEW_PYTORCH,
-    MODEL_V5_PREVIEW_ONNX,
-    MODEL_V5_PREVIEW_INT8,
 )
 V5_CLASS_NAMES = tuple(str(digit) for digit in range(10)) + ("Silence", "Unknown")
 
@@ -186,17 +186,12 @@ def _softmax_np(x):
 
 
 class V5InferenceEngine:
-    """Load one explicitly selected v5.0 or preview backend without fallback."""
+    """Load one explicitly selected current v5.0 backend without fallback."""
 
     _MODEL_FILES = {
         MODEL_V5_PYTORCH: Path("models") / "digitsense_v5.0.pth",
         MODEL_V5_ONNX: Path("onnx") / "digitsense_v5.0.onnx",
         MODEL_V5_INT8: Path("onnx") / "digitsense_v5.0.int8.onnx",
-        MODEL_V5_PREVIEW_PYTORCH: Path("models") / "digitsense_v5.0-preview.pth",
-        MODEL_V5_PREVIEW_ONNX: Path("onnx") / "digitsense_v5.0-preview.onnx",
-        MODEL_V5_PREVIEW_INT8: (
-            Path("onnx") / "digitsense_v5.0-preview.int8.onnx"
-        ),
     }
 
     def __init__(self, model_choice):
@@ -207,6 +202,7 @@ class V5InferenceEngine:
         self.backend = None
         self.status_message = ""
         self._torch_model = None
+        self._feature_extractor = None
         self._onnx_session = None
         self._onnx_input_name = None
         self._onnx_output_name = None
@@ -223,14 +219,6 @@ class V5InferenceEngine:
         try:
             if self.model_choice == MODEL_V5_PYTORCH:
                 model = SpokenDigitCNN(num_classes=NUM_CLASSES).to(self._device)
-            elif self.model_choice == MODEL_V5_PREVIEW_PYTORCH:
-                model = PreviewSpokenDigitCNN(num_classes=NUM_CLASSES).to(
-                    self._device
-                )
-            if self.model_choice in (
-                MODEL_V5_PYTORCH,
-                MODEL_V5_PREVIEW_PYTORCH,
-            ):
                 state_dict = torch.load(
                     model_path,
                     map_location=self._device,
@@ -238,6 +226,9 @@ class V5InferenceEngine:
                 )
                 model.load_state_dict(state_dict)
                 model.eval()
+                self._feature_extractor = AudioToThreeChannelMel(
+                    augment=False
+                ).to(self._device).eval()
                 self._torch_model = model
                 self.backend = "pytorch"
             else:
@@ -247,6 +238,14 @@ class V5InferenceEngine:
                     str(model_path),
                     providers=["CPUExecutionProvider"],
                 )
+                frontend = session.get_modelmeta().custom_metadata_map.get(
+                    FRONTEND_METADATA_KEY
+                )
+                if frontend != FRONTEND_METADATA_VALUE:
+                    raise ValueError(
+                        "The ONNX model does not contain the CommandSense-compatible "
+                        "DigitSense v5 frontend. Retrain and re-export the model."
+                    )
                 input_meta = session.get_inputs()[0]
                 output_meta = session.get_outputs()[0]
                 input_shape = input_meta.shape
@@ -276,8 +275,7 @@ class V5InferenceEngine:
         except Exception as exc:
             self.backend = None
             self.status_message = (
-                f"Could not load {model_path.name} ({type(exc).__name__}); "
-                "see server logs for details."
+                f"Could not load {model_path.name} ({type(exc).__name__}): {exc}"
             )
             logger.exception("Could not load v5 model '%s'.", model_path)
 
@@ -301,8 +299,10 @@ class V5InferenceEngine:
 
         if self.backend == "pytorch":
             batch = torch.from_numpy(audio.copy()).unsqueeze(0).to(self._device)
+            batch = quantize_audio_to_int16(batch)
             with torch.inference_mode():
-                logits = self._torch_model(batch).cpu().numpy()[0]
+                features = self._feature_extractor(batch)
+                logits = self._torch_model(features).cpu().numpy()[0]
         else:
             batch = audio[np.newaxis, :]
             logits = self._onnx_session.run(

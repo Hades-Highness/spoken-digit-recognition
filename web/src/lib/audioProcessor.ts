@@ -6,7 +6,10 @@ import {
   type CalibrationSettings,
   type InferenceResult,
 } from "./onnxInference";
-import { normalizeWaveformForModel } from "./audioNormalization";
+import {
+  prepareSpeechInferenceWindows,
+  selectMostConsistentPrediction,
+} from "./singleAudio";
 
 /**
  * Microphone capture and 16 kHz resampling for the listen mode.
@@ -418,13 +421,20 @@ export class AudioProcessor {
       return;
     }
 
+    const speechWindows = prepareSpeechInferenceWindows(window);
+    if (speechWindows.length === 0) {
+      return;
+    }
+
     const generation = this.generation;
     this.inFlight = true;
     try {
-      const result = await runInference(
-        normalizeWaveformForModel(window),
-        this.calibration,
+      const predictions = await Promise.all(
+        speechWindows.map((speechWindow) =>
+          runInference(speechWindow, this.calibration),
+        ),
       );
+      const result = selectMostConsistentPrediction(predictions);
       // Ignore results that finish after stop()/start() so a stale window can
       // never land in a new session's history.
       if (this.running && this.generation === generation) {

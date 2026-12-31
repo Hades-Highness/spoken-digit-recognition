@@ -6,6 +6,15 @@ import {
 } from "./onnxInference";
 import { normalizeWaveformForModel } from "./audioNormalization";
 
+const VAD_FRAME_SAMPLES = SAMPLE_RATE / 50;
+const VAD_RMS_THRESHOLD = 0.03;
+const VAD_CONTEXT_SAMPLES = SAMPLE_RATE / 10;
+
+type SpeechWindow = {
+  audio: Float32Array;
+  hasLeadingContext: boolean;
+};
+
 /** Decodes a browser recording and resamples it to the model's mono rate. */
 export async function decodeRecording(blob: Blob): Promise<Float32Array> {
   const context = new AudioContext();
@@ -28,8 +37,7 @@ export async function decodeRecording(blob: Blob): Promise<Float32Array> {
   }
 }
 
-/** Creates normalized, overlapping model windows spanning the whole recording. */
-export function prepareInferenceWindows(audio: Float32Array): Float32Array[] {
+function createAudioWindows(audio: Float32Array): Float32Array[] {
   if (audio.length === 0) {
     throw new Error("The audio recording is empty.");
   }
@@ -37,7 +45,7 @@ export function prepareInferenceWindows(audio: Float32Array): Float32Array[] {
   if (audio.length <= WINDOW_SAMPLES) {
     const window = new Float32Array(WINDOW_SAMPLES);
     window.set(audio);
-    return [normalizeWaveformForModel(window)];
+    return [window];
   }
 
   const lastStart = audio.length - WINDOW_SAMPLES;
@@ -54,10 +62,82 @@ export function prepareInferenceWindows(audio: Float32Array): Float32Array[] {
   }
 
   return starts.map((start) =>
-    normalizeWaveformForModel(
-      audio.subarray(start, start + WINDOW_SAMPLES),
-    ),
+    audio.slice(start, start + WINDOW_SAMPLES),
   );
+}
+
+function findSpeechWithContext(audio: Float32Array): SpeechWindow | null {
+  if (audio.length === 0) {
+    return null;
+  }
+
+  const normalized = normalizeWaveformForModel(audio);
+  let firstActiveSample = -1;
+  let lastActiveSample = -1;
+
+  for (let start = 0; start < normalized.length; start += VAD_FRAME_SAMPLES) {
+    const end = Math.min(start + VAD_FRAME_SAMPLES, normalized.length);
+    let squaredTotal = 0;
+    for (let index = start; index < end; index += 1) {
+      squaredTotal += normalized[index] * normalized[index];
+    }
+
+    const rms = Math.sqrt(squaredTotal / (end - start));
+    if (rms >= VAD_RMS_THRESHOLD) {
+      if (firstActiveSample < 0) {
+        firstActiveSample = start;
+      }
+      lastActiveSample = end;
+    }
+  }
+
+  if (firstActiveSample < 0) {
+    return null;
+  }
+
+  const start = Math.max(0, firstActiveSample - VAD_CONTEXT_SAMPLES);
+  const end = Math.min(
+    audio.length,
+    lastActiveSample + VAD_CONTEXT_SAMPLES,
+  );
+  return {
+    audio: audio.slice(start, end),
+    hasLeadingContext: firstActiveSample >= VAD_CONTEXT_SAMPLES,
+  };
+}
+
+function prepareModelWindows(audio: Float32Array): Float32Array[] {
+  return createAudioWindows(audio).map(normalizeWaveformForModel);
+}
+
+/** Creates normalized model windows around speech, retaining 100 ms of context. */
+export function prepareInferenceWindows(audio: Float32Array): Float32Array[] {
+  const sourceWindows = createAudioWindows(audio);
+  const speechCandidates = sourceWindows.flatMap((window) => {
+    const speech = findSpeechWithContext(window);
+    return speech ? [{ speech, windows: prepareModelWindows(speech.audio) }] : [];
+  });
+  // A later window can start mid-word; prefer one that contains the word onset.
+  const completeSpeechWindows = speechCandidates.filter(
+    (candidate) => candidate.speech.hasLeadingContext,
+  );
+  const selectedSpeechWindows =
+    completeSpeechWindows.length > 0 ? completeSpeechWindows : speechCandidates;
+  const speechWindows = selectedSpeechWindows.flatMap(
+    (candidate) => candidate.windows,
+  );
+
+  return speechWindows.length > 0
+    ? speechWindows
+    : sourceWindows.map(normalizeWaveformForModel);
+}
+
+/** Returns no window for silence, so live listening does not vote on silence. */
+export function prepareSpeechInferenceWindows(
+  audio: Float32Array,
+): Float32Array[] {
+  const speech = findSpeechWithContext(audio);
+  return speech ? prepareModelWindows(speech.audio) : [];
 }
 
 /** Chooses the most consistently predicted digit across overlapping windows. */

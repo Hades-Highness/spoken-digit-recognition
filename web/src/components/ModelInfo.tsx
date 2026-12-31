@@ -57,7 +57,7 @@ export default function ModelInfo() {
       </div>
 
       <p className="mt-5 border-t border-white/10 pt-4 text-xs leading-5 text-text-muted">
-        The preview model learns separate Silence and Unknown rejection classes.
+        The model learns separate Silence and Unknown rejection classes.
         Both are displayed as Unknown; low-confidence digit predictions are also
         rejected by the configurable threshold.
       </p>

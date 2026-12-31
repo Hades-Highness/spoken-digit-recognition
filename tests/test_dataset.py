@@ -5,15 +5,19 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
+import torch
+
 import dataset
 from dataset import (
     CHIME_FILENAME,
+    DigitSenseDataset,
     _audio_mnist_meta,
     _download_chime_listing,
     _has_digit_transcript,
     _move_audio_mnist_files,
     _split_chime_files,
 )
+from model import SILENCE_CLASS_INDEX, UNKNOWN_CLASS_INDEX
 
 
 class FakeResponse(BytesIO):
@@ -29,6 +33,25 @@ class FakeResponse(BytesIO):
 
 
 class DatasetParsingTests(unittest.TestCase):
+    def test_real_noise_banks_are_only_attached_when_requested(self):
+        examples = [
+            (torch.full((16000,), value, dtype=torch.int16), label)
+            for value, label in (
+                (100, 0),
+                (200, SILENCE_CLASS_INDEX),
+                (300, UNKNOWN_CLASS_INDEX),
+            )
+        ]
+
+        train_dataset = DigitSenseDataset(examples, include_noise_bank=True)
+        eval_dataset = DigitSenseDataset(examples)
+
+        self.assertEqual(set(train_dataset.noise_bank), {"ambient", "speech"})
+        self.assertTrue(torch.all(train_dataset.noise_bank["ambient"] == 200))
+        self.assertTrue(torch.all(train_dataset.noise_bank["speech"] == 300))
+        self.assertIsNone(eval_dataset.noise_bank)
+        self.assertEqual(len(train_dataset[0]), 2)
+
     def test_audio_mnist_metadata_requires_valid_speaker(self):
         self.assertEqual(_audio_mnist_meta(Path("7_03_12.wav")), (7, "03"))
         self.assertIsNone(_audio_mnist_meta(Path("7_61_12.wav")))

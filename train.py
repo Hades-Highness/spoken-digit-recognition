@@ -1,4 +1,4 @@
-"""GPU-accelerated raw-audio training for DigitSense v5.0."""
+"""GPU-accelerated shared-frontend training for DigitSense v5.0."""
 
 import json
 import os
@@ -12,10 +12,23 @@ import torch.optim as optim
 from tqdm import tqdm
 
 from dataset import CLASS_NAMES
+from frontend import (
+    AMBIENT_SNR_DB,
+    FREQ_MASK_PARAM,
+    N_FREQ_MASKS,
+    N_TIME_MASKS,
+    NOISE_MIX_PROBABILITY,
+    NOISE_SPEECH_SOURCE_PROBABILITY,
+    PITCH_SHIFT_PROBABILITY,
+    PITCH_SHIFT_SEMITONES,
+    SPEECH_SNR_DB,
+    TIME_MASK_PARAM,
+    TIME_SHIFT_PROBABILITY,
+    TIME_SHIFT_RATIO,
+    AudioToThreeChannelMel,
+)
 from model import (
     NUM_CLASSES,
-    NUM_DIGIT_CLASSES,
-    SILENCE_CLASS_INDEX,
     SpokenDigitCNN,
 )
 
@@ -26,8 +39,6 @@ LR = 0.001
 WEIGHT_DECAY = 1e-4
 LABEL_SMOOTHING = 0.1
 CHECKPOINT_DIR = "models"
-SPEECH_MIX_PROBABILITY = 0.65
-NOISE_MIX_PROBABILITY = 0.75
 
 
 def set_seed(seed=SEED):
@@ -37,59 +48,28 @@ def set_seed(seed=SEED):
     torch.cuda.manual_seed_all(seed)
 
 
-def mix_training_batch(waveforms, interference, targets):
-    """Augment digit speech while keeping the Silence class untouched."""
-    batch_size = waveforms.shape[0]
-    device = waveforms.device
-    mixed = waveforms.clone()
-
-    digit_mask = targets < NUM_DIGIT_CLASSES
-    speech_mask = (
-        (torch.rand(batch_size, device=device) < SPEECH_MIX_PROBABILITY)
-        & digit_mask
-    )
-    speech_sir = torch.empty(batch_size, 1, device=device).uniform_(0.25, 0.8)
-    speech = interference * speech_sir
-    mixed = mixed + speech * speech_mask[:, None]
-
-    non_silence_mask = (targets != SILENCE_CLASS_INDEX).reshape(-1, 1)
-    noise_mask = (
-        (torch.rand(batch_size, 1, device=device) < NOISE_MIX_PROBABILITY)
-        & non_silence_mask
-    )
-    white_noise = torch.randn_like(mixed)
-    colored_noise = torch.nn.functional.avg_pool1d(
-        white_noise.unsqueeze(1), kernel_size=9, stride=1, padding=4
-    ).squeeze(1)
-    colored_noise = colored_noise / colored_noise.std(dim=1, keepdim=True).clamp_min(1e-6)
-    noise = white_noise * 0.5 + colored_noise * 0.5
-    noise = noise / noise.std(dim=1, keepdim=True).clamp_min(1e-6)
-    noise_snr = torch.empty(batch_size, 1, device=device).uniform_(0.01, 0.12)
-    mixed = mixed + noise * noise_snr * noise_mask
-    return mixed.clamp(-1.0, 1.0)
-
-
 def _autocast(device):
     return torch.autocast(device_type=device.type, enabled=device.type == "cuda")
 
 
-def train_one_epoch(model, dataloader, criterion, optimizer, scaler, device):
+def train_one_epoch(
+    model, frontend, dataloader, criterion, optimizer, scaler, device
+):
     model.train()
+    frontend.train()
     running_loss = torch.zeros((), device=device)
     correct = torch.zeros((), dtype=torch.long, device=device)
     total = 0
 
-    for waveforms, targets, interference in tqdm(dataloader, leave=False):
-        waveforms = waveforms.to(device, non_blocking=True).float().div_(32768.0)
+    for waveforms, targets in tqdm(dataloader, leave=False):
+        waveforms = waveforms.to(device, non_blocking=True)
         targets = targets.to(device, non_blocking=True)
-        interference = (
-            interference.to(device, non_blocking=True).float().div_(32768.0)
-        )
-        inputs = mix_training_batch(waveforms, interference, targets)
+        with torch.no_grad():
+            features = frontend(waveforms, targets)
 
         optimizer.zero_grad(set_to_none=True)
         with _autocast(device):
-            outputs = model(inputs)
+            outputs = model(features)
             loss = criterion(outputs, targets)
         scaler.scale(loss).backward()
         scaler.step(optimizer)
@@ -102,20 +82,20 @@ def train_one_epoch(model, dataloader, criterion, optimizer, scaler, device):
     return (running_loss / total).item(), (correct * 100.0 / total).item()
 
 
-def validate(model, dataloader, criterion, device):
+def validate(model, frontend, dataloader, criterion, device):
     model.eval()
+    frontend.eval()
     running_loss = torch.zeros((), device=device)
     correct = torch.zeros((), dtype=torch.long, device=device)
     total = 0
 
     with torch.inference_mode():
-        for waveforms, targets, *_ in dataloader:
-            waveforms = (
-                waveforms.to(device, non_blocking=True).float().div_(32768.0)
-            )
+        for waveforms, targets in dataloader:
+            waveforms = waveforms.to(device, non_blocking=True)
             targets = targets.to(device, non_blocking=True)
+            features = frontend(waveforms)
             with _autocast(device):
-                outputs = model(waveforms)
+                outputs = model(features)
                 loss = criterion(outputs, targets)
             running_loss += loss * targets.size(0)
             correct += outputs.argmax(dim=1).eq(targets).sum()
@@ -177,6 +157,17 @@ def run_training(
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
 
+    noise_bank = getattr(train_loader.dataset, "noise_bank", None)
+    if (
+        not noise_bank
+        or noise_bank.get("ambient") is None
+        or noise_bank.get("speech") is None
+    ):
+        raise ValueError(
+            "The training dataset must provide train-split ambient and speech "
+            "noise pools. Build it with dataset.create_dataloaders()."
+        )
+    frontend = AudioToThreeChannelMel(noise_bank=noise_bank).to(device)
     model = SpokenDigitCNN(num_classes=NUM_CLASSES).to(device)
     criterion = nn.CrossEntropyLoss(label_smoothing=LABEL_SMOOTHING)
     optimizer = optim.AdamW(model.parameters(), lr=lr, weight_decay=WEIGHT_DECAY)
@@ -190,9 +181,11 @@ def run_training(
 
     for epoch in range(1, epochs + 1):
         train_loss, train_acc = train_one_epoch(
-            model, train_loader, criterion, optimizer, scaler, device
+            model, frontend, train_loader, criterion, optimizer, scaler, device
         )
-        val_loss, val_acc = validate(model, val_loader, criterion, device)
+        val_loss, val_acc = validate(
+            model, frontend, val_loader, criterion, device
+        )
         scheduler.step()
 
         train_losses.append(train_loss)
@@ -219,6 +212,7 @@ def run_training(
         {
             "version": version_name,
             "architecture": "CommandSense-inspired residual CNN",
+            "frontend": "CommandSense torchaudio Log-Mel + delta + delta-delta",
             "seed": SEED,
             "epochs": epochs,
             "learning_rate": lr,
@@ -228,13 +222,26 @@ def run_training(
             "best_validation_accuracy": round(best_val_acc, 2),
             "class_names": CLASS_NAMES,
             "num_classes": NUM_CLASSES,
-            "mixed_speech_probability": SPEECH_MIX_PROBABILITY,
-            "background_noise_probability": NOISE_MIX_PROBABILITY,
+            "time_shift_probability": TIME_SHIFT_PROBABILITY,
+            "time_shift_max_ratio": TIME_SHIFT_RATIO,
+            "pitch_shift_probability": PITCH_SHIFT_PROBABILITY,
+            "pitch_shift_semitones": list(PITCH_SHIFT_SEMITONES),
+            "real_noise_probability": NOISE_MIX_PROBABILITY,
+            "ambient_snr_db": list(AMBIENT_SNR_DB),
+            "speech_snr_db": list(SPEECH_SNR_DB),
+            "speech_noise_source_probability": NOISE_SPEECH_SOURCE_PROBABILITY,
+            "specaugment_frequency_masks": N_FREQ_MASKS,
+            "specaugment_frequency_mask_param": FREQ_MASK_PARAM,
+            "specaugment_time_masks": N_TIME_MASKS,
+            "specaugment_time_mask_param": TIME_MASK_PARAM,
+            "noise_pool_source": "train split only (CHiME-3 silence, LibriSpeech unknown)",
         },
     )
 
     model.load_state_dict(torch.load(model_filename, map_location=device))
-    test_loss, test_acc = validate(model, test_loader, criterion, device)
+    test_loss, test_acc = validate(
+        model, frontend, test_loader, criterion, device
+    )
     print(f"Test accuracy: {test_acc:.2f}% (loss {test_loss:.4f}).")
 
 

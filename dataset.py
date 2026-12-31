@@ -638,9 +638,9 @@ def _build_silence_examples(files, limit_by_split):
 
 
 class DigitSenseDataset(Dataset):
-    """One-second int16 clips cached in system RAM with fixed 12-class labels."""
+    """One-second int16 clips and optional train-split-only real-noise pools."""
 
-    def __init__(self, examples, return_interference=False):
+    def __init__(self, examples, include_noise_bank=False):
         if not examples:
             raise ValueError("A dataset split cannot be empty.")
         self.waveforms = torch.stack([waveform for waveform, _ in examples])
@@ -649,28 +649,39 @@ class DigitSenseDataset(Dataset):
         )
         if torch.any(self.targets < 0) or torch.any(self.targets >= NUM_CLASSES):
             raise ValueError("A dataset label is outside the configured class range.")
-        self.return_interference = return_interference
-        self.digit_indices = torch.nonzero(
-            self.targets < NUM_DIGIT_CLASSES, as_tuple=False
-        ).flatten()
+        self.noise_bank = None
+        if include_noise_bank:
+            self.noise_bank = self._build_noise_bank()
+
+    def _build_noise_bank(self):
+        pools = {}
+        pool_limits = {
+            "ambient": (SILENCE_CLASS_INDEX, 256),
+            "speech": (UNKNOWN_CLASS_INDEX, 512),
+        }
+        generator = torch.Generator().manual_seed(SEED)
+        for name, (class_index, limit) in pool_limits.items():
+            indices = torch.nonzero(
+                self.targets == class_index, as_tuple=False
+            ).flatten()
+            if indices.numel() == 0:
+                raise ValueError(
+                    f"The training split has no {CLASS_NAMES[class_index]} "
+                    f"examples for its {name} noise pool."
+                )
+            if indices.numel() > limit:
+                selected = torch.randperm(
+                    indices.numel(), generator=generator
+                )[:limit]
+                indices = indices[selected]
+            pools[name] = self.waveforms[indices].clone()
+        return pools
 
     def __len__(self):
         return len(self.targets)
 
     def __getitem__(self, index):
-        waveform = self.waveforms[index]
-        target = self.targets[index]
-        if not self.return_interference:
-            return waveform, target
-
-        if target.item() < NUM_DIGIT_CLASSES and self.digit_indices.numel() > 1:
-            other_indices = self.digit_indices[self.digit_indices != index]
-            position = torch.randint(other_indices.numel(), ()).item()
-            other_index = other_indices[position].item()
-            interference = self.waveforms[other_index]
-        else:
-            interference = torch.zeros_like(waveform)
-        return waveform, target, interference
+        return self.waveforms[index], self.targets[index]
 
 
 def _audio_mnist_examples():
@@ -718,7 +729,7 @@ def create_datasets():
         )
         random.Random(f"{SEED}:{split}").shuffle(examples)
         datasets[split] = DigitSenseDataset(
-            examples, return_interference=(split == "train")
+            examples, include_noise_bank=(split == "train")
         )
         counts = Counter(datasets[split].targets.tolist())
         print(

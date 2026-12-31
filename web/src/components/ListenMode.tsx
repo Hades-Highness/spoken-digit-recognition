@@ -21,11 +21,6 @@ import {
 /** Overlapping windows can repeat a detection; ignore the same digit this long. */
 const DUPLICATE_WINDOW_MS = 1000;
 
-/** Require agreement across overlapping windows before showing a live digit. */
-const STABILITY_WINDOW_MS = 1500;
-const STABILITY_VOTES_REQUIRED = 2;
-const STABILITY_WINDOW_SIZE = 3;
-
 /** Newest entries are kept; the panel is a scrolling list, not a transcript. */
 const MAX_HISTORY_ENTRIES = 50;
 
@@ -33,9 +28,9 @@ type SessionStatus = "idle" | "loading" | "listening" | "error";
 
 const STATUS_MESSAGES: Record<SessionStatus, string> = {
   idle: "Tap the microphone to start listening.",
-  loading: "Loading DigitSense v5.0 Preview and opening the microphone.",
+  loading: "Loading DigitSense v5.0 and opening the microphone.",
   listening:
-    "Listening at 16 kHz. Detections are confirmed across overlapping windows.",
+    "Listening at 16 kHz. Only voice-active windows are classified.",
   error: "The recognition session stopped.",
 };
 
@@ -72,9 +67,6 @@ export default function ListenMode({
   const sessionTokenRef = useRef(0);
   const entryIdRef = useRef(0);
   const lastAcceptedRef = useRef<{ digit: number; at: number } | null>(null);
-  const recentPredictionsRef = useRef<
-    Array<{ digit: number; confidence: number; at: number }>
-  >([]);
 
   useImperativeHandle(
     ref,
@@ -90,30 +82,10 @@ export default function ListenMode({
 
   const handleResult = useCallback((result: InferenceResult) => {
     if (result.digit === "Unknown") {
-      recentPredictionsRef.current = [];
       return;
     }
 
     const now = Date.now();
-    const recentPredictions = recentPredictionsRef.current.filter(
-      (prediction) => now - prediction.at <= STABILITY_WINDOW_MS,
-    );
-    recentPredictions.push({
-      digit: result.digit,
-      confidence: result.confidence,
-      at: now,
-    });
-    recentPredictionsRef.current = recentPredictions.slice(
-      -STABILITY_WINDOW_SIZE,
-    );
-    const agreeingPredictions = recentPredictions.filter(
-      (prediction) => prediction.digit === result.digit,
-    );
-    if (agreeingPredictions.length < STABILITY_VOTES_REQUIRED) {
-      return;
-    }
-    recentPredictionsRef.current = [];
-
     const lastAccepted = lastAcceptedRef.current;
     if (
       lastAccepted &&
@@ -128,11 +100,7 @@ export default function ListenMode({
     const entry: HistoryEntry = {
       id: `${now}-${entryIdRef.current}`,
       digit: result.digit,
-      confidence:
-        agreeingPredictions.reduce(
-          (total, prediction) => total + prediction.confidence,
-          0,
-        ) / agreeingPredictions.length,
+      confidence: result.confidence,
       timestamp: new Date(now).toLocaleTimeString(undefined, {
         hour: "2-digit",
         minute: "2-digit",
@@ -174,7 +142,6 @@ export default function ListenMode({
     setStatus("loading");
     setErrorMessage(null);
     lastAcceptedRef.current = null;
-    recentPredictionsRef.current = [];
 
     try {
       await loadModel();
