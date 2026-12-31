@@ -11,7 +11,13 @@ import torch.nn as nn
 import torch.optim as optim
 from tqdm import tqdm
 
-from model import SpokenDigitCNN
+from dataset import CLASS_NAMES
+from model import (
+    NUM_CLASSES,
+    NUM_DIGIT_CLASSES,
+    SILENCE_CLASS_INDEX,
+    SpokenDigitCNN,
+)
 
 SEED = 42
 VERSION_NAME = "v5.0"
@@ -31,18 +37,26 @@ def set_seed(seed=SEED):
     torch.cuda.manual_seed_all(seed)
 
 
-def mix_training_batch(waveforms, interference):
-    """Mix training utterances with other training speech and colored noise."""
+def mix_training_batch(waveforms, interference, targets):
+    """Augment digit speech while keeping the Silence class untouched."""
     batch_size = waveforms.shape[0]
     device = waveforms.device
     mixed = waveforms.clone()
 
-    speech_mask = torch.rand(batch_size, device=device) < SPEECH_MIX_PROBABILITY
+    digit_mask = targets < NUM_DIGIT_CLASSES
+    speech_mask = (
+        (torch.rand(batch_size, device=device) < SPEECH_MIX_PROBABILITY)
+        & digit_mask
+    )
     speech_sir = torch.empty(batch_size, 1, device=device).uniform_(0.25, 0.8)
     speech = interference * speech_sir
     mixed = mixed + speech * speech_mask[:, None]
 
-    noise_mask = torch.rand(batch_size, 1, device=device) < NOISE_MIX_PROBABILITY
+    non_silence_mask = (targets != SILENCE_CLASS_INDEX).reshape(-1, 1)
+    noise_mask = (
+        (torch.rand(batch_size, 1, device=device) < NOISE_MIX_PROBABILITY)
+        & non_silence_mask
+    )
     white_noise = torch.randn_like(mixed)
     colored_noise = torch.nn.functional.avg_pool1d(
         white_noise.unsqueeze(1), kernel_size=9, stride=1, padding=4
@@ -66,10 +80,12 @@ def train_one_epoch(model, dataloader, criterion, optimizer, scaler, device):
     total = 0
 
     for waveforms, targets, interference in tqdm(dataloader, leave=False):
-        waveforms = waveforms.to(device, non_blocking=True)
+        waveforms = waveforms.to(device, non_blocking=True).float().div_(32768.0)
         targets = targets.to(device, non_blocking=True)
-        interference = interference.to(device, non_blocking=True)
-        inputs = mix_training_batch(waveforms, interference)
+        interference = (
+            interference.to(device, non_blocking=True).float().div_(32768.0)
+        )
+        inputs = mix_training_batch(waveforms, interference, targets)
 
         optimizer.zero_grad(set_to_none=True)
         with _autocast(device):
@@ -94,7 +110,9 @@ def validate(model, dataloader, criterion, device):
 
     with torch.inference_mode():
         for waveforms, targets, *_ in dataloader:
-            waveforms = waveforms.to(device, non_blocking=True)
+            waveforms = (
+                waveforms.to(device, non_blocking=True).float().div_(32768.0)
+            )
             targets = targets.to(device, non_blocking=True)
             with _autocast(device):
                 outputs = model(waveforms)
@@ -159,7 +177,7 @@ def run_training(
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
 
-    model = SpokenDigitCNN(num_classes=10).to(device)
+    model = SpokenDigitCNN(num_classes=NUM_CLASSES).to(device)
     criterion = nn.CrossEntropyLoss(label_smoothing=LABEL_SMOOTHING)
     optimizer = optim.AdamW(model.parameters(), lr=lr, weight_decay=WEIGHT_DECAY)
     scheduler = optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
@@ -207,6 +225,8 @@ def run_training(
             "label_smoothing": LABEL_SMOOTHING,
             "batch_size": getattr(train_loader, "batch_size", None),
             "best_validation_accuracy": round(best_val_acc, 2),
+            "class_names": CLASS_NAMES,
+            "num_classes": NUM_CLASSES,
             "mixed_speech_probability": SPEECH_MIX_PROBABILITY,
             "background_noise_probability": NOISE_MIX_PROBABILITY,
         },
@@ -218,6 +238,7 @@ def run_training(
 
 
 if __name__ == "__main__":
-    from dataset import test_loader, train_loader, val_loader
+    from dataset import create_dataloaders
 
+    train_loader, val_loader, test_loader = create_dataloaders()
     run_training(train_loader, val_loader, test_loader)

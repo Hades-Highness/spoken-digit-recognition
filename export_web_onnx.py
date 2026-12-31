@@ -7,7 +7,7 @@ import onnx
 import torch
 from onnxruntime.quantization import QuantType, quantize_dynamic
 
-from model import SpokenDigitCNN, TARGET_LENGTH
+from model import NUM_CLASSES, SpokenDigitCNN, TARGET_LENGTH
 
 DEFAULT_CHECKPOINT = "models/digitsense_v5.0.pth"
 DEFAULT_OUTPUT = "onnx/digitsense_v5.0.onnx"
@@ -23,7 +23,7 @@ def export_model(checkpoint_path=DEFAULT_CHECKPOINT, output_path=DEFAULT_OUTPUT)
     quantized_path = os.path.splitext(output_path)[0] + ".int8.onnx"
 
     device = torch.device("cpu")
-    model = SpokenDigitCNN().to(device)
+    model = SpokenDigitCNN(num_classes=NUM_CLASSES).to(device)
     state_dict = torch.load(checkpoint_path, map_location=device)
     model.load_state_dict(state_dict)
     model.eval()

@@ -32,18 +32,19 @@ Gradio interface remain available as historical baselines.
 
 The v4.1 interface is an independent frontend update, not a model release, and there is no v4.1
 release tag. The v1.0 through v4.0 checkpoints remain historical baselines. DigitSense v5.0 is the
-raw-audio model for the web application's inference path; the existing Gradio interface continues
-to use the v4.0 checkpoint and its preprocessing pipeline. **The current v5.0 work on
-`feature/v5.0` is experimental and is not the official v5 release.**
+raw-audio model for the web application's inference path. Its experimental training pipeline uses
+12 classes: digits 0–9, Silence, and Unknown. The existing Gradio interface continues to use the
+v4.0 checkpoint and its preprocessing pipeline. **The current v5.0 work on `feature/v5.0` is
+experimental and is not the official v5 release; its 12-class checkpoint has not yet been trained.**
 
 ---
 
 ## Overview
 
-DigitSense is an end-to-end spoken digit recognition project: raw audio in, a digit (0–9) and a
-confidence score out. The v5.0 PyTorch CNN (`SpokenDigitCNN`) accepts raw one-second audio and
-computes Log-Mel, delta, and delta-delta features inside the model. The project also retains its
-v4.0 Gradio interface and versioned training history.
+DigitSense is a spoken digit recognition project. The experimental v5.0 PyTorch CNN
+(`SpokenDigitCNN`) accepts raw one-second audio and computes Log-Mel, delta, and delta-delta
+features inside the model. Its planned 12 outputs are digits 0–9 plus learned Silence and Unknown
+rejection classes. The project also retains its v4.0 Gradio interface and versioned training history.
 
 The current model (**v4.0**) reaches **99.72 % accuracy — 2,493 of 2,500 clips — on a
 speaker-independent test set of five speakers absent from training**, with 7 misclassifications
@@ -53,9 +54,9 @@ The main contribution of the repository is the recorded progression rather than 
 It documents why a naive split inflates accuracy to 98 %, and which specific changes lifted
 generalisation to unseen voices from 48 % to 99.7 %.
 
-**What this repository is:** a reproducible v4.0 pipeline (training, evaluation, ONNX/PyTorch
-inference, web demo), the metrics, curves and confusion matrices of all previous versions, and a
-model card per version.
+**What this repository is:** the reproducible v4.0 pipeline (training, evaluation, ONNX/PyTorch
+inference, web demo), experimental v5.0 raw-audio training/export code, the metrics, curves and
+confusion matrices of previous trained versions, and model cards documenting their limitations.
 
 **What it is not:** a production ASR system. See [Reproducibility and limitations](#reproducibility-and-limitations).
 
@@ -139,6 +140,7 @@ and the caveats that apply to its numbers.
 | v3.2 | [model_card_v3.2.md](model_cards/model_card_v3.2.md) | Dynamic features and temporal resolution |
 | v4.0 | [model_card_v4.0.md](model_cards/model_card_v4.0.md) | **Current release**: 16 kHz, 50/5/5 speaker split |
 | v4.1 | [MODEL_CARD_v4.1.md](model_cards/MODEL_CARD_v4.1.md) | Browser/WASM interface; raw-audio export pending |
+| v5.0 Preview | [model_card_v5.0-preview.md](model_cards/model_card_v5.0-preview.md) | Experimental 12-class raw-audio pipeline; not trained/released |
 
 Cards with completed training link back to the four artifacts in `models_data/model_v<version>/`: `report_v*.txt`
 (per-class precision / recall / F1), `history_v*.json` (per-epoch accuracy and loss), `curve_v*.png`
@@ -232,6 +234,10 @@ pip install -r requirements.txt
 The v4.0 checkpoint (`models/digitsense_v4.0.pth`) is committed, so the demo runs without training.
 `torch` and `torchaudio` install a CPU build by default; for GPU training, install the CUDA build
 matching your driver from the PyTorch index first.
+
+The v5.0 downloader uses `aria2c` for HTTP archives and files when it is installed, and falls back
+to Python's `urllib` otherwise. Install `aria2c` in Colab or your local environment for parallel
+downloads; AudioMNIST itself is cloned with Git and normalized into `data/AudioMNIST/<speaker>/`.
 
 ### 2. Run the web app
 
@@ -403,12 +409,21 @@ does not load these raw-audio files.
 
 ## Datasets
 
-| Dataset | Speakers | Clips | Source rate | Layout expected by this repo | Licence |
-| :--- | :---: | :---: | :---: | :--- | :--- |
-| [AudioMNIST](https://github.com/soerenab/AudioMNIST) | 60 | 30,000 | 48 kHz | `data/<speaker_id>/<digit>_<speaker>_<index>.wav` | MIT |
-| [FSDD](https://github.com/Jakobovski/free-spoken-digit-dataset) | 6 | 3,000 | 8 kHz | `{digit}_{speakerName}_{index}.wav` | CC BY-SA 4.0 |
+| Dataset | Purpose | Download / normalized layout | Licence |
+| :--- | :--- | :--- | :--- |
+| [AudioMNIST](https://github.com/soerenab/AudioMNIST) | Primary digit source (30,000 clips) | Git clone; normalized to `data/AudioMNIST/<speaker_id>/<digit>_<speaker>_<index>.wav` | MIT |
+| [LibriSpeech dev-clean](https://www.openslr.org/12) | Candidate Unknown speech; full utterances whose transcript has no digit token | `aria2c`/`urllib`; extracted under `data/LibriSpeech/dev-clean/` | CC BY 4.0 |
+| [CHiME-3 background noise](https://huggingface.co/datasets/chimechallenge/chime3-background-noise) | Candidate Silence/no-speech examples; CH1 background recordings only | `aria2c`/`urllib`; normalized to `data/CHiME3/backgrounds/` | CC BY 4.0 |
+| [FSDD](https://github.com/Jakobovski/free-spoken-digit-dataset) | Historical v1.0–v3.2 digit source | `{digit}_{speakerName}_{index}.wav` | CC BY-SA 4.0 |
 
-- **v4.0 and v5.0** use AudioMNIST only, with a 50 / 5 / 5 speaker split.
+- **v4.0** uses AudioMNIST only, with a 50 / 5 / 5 speaker split.
+- **v5.0 Preview** keeps AudioMNIST as the only positive digit source. It adds LibriSpeech
+  dev-clean utterances without digit words/numerals for Unknown and CHiME-3 background recordings
+  for Silence. Speech is filtered at the utterance level (the transcripts do not provide
+  word-level timestamps); neither new class has been validated through a completed training run.
+  Speaker/session-separated splits keep recordings from the same source speaker/session together.
+- The negative examples are balanced against digit counts per split, rather than treating the
+  entire larger corpus as the training set. The downloader does not clone Speech Commands.
 - **v1.0 – v3.2** were trained on FSDD and a 60/40 FSDD + AudioMNIST mixture at 8 kHz. Those data
   pipelines are **not** part of this repository any more, so the historical metrics in
   `models_data/` are preserved as records but cannot be regenerated from this code.
@@ -420,8 +435,9 @@ does not load these raw-audio files.
 
 ## Reproducibility and limitations
 
-**Reproducible today:** v4.0 evaluation/inference and v5.0 raw-audio training/export from
-AudioMNIST.
+**Reproducible today:** v4.0 evaluation/inference. The v5.0 Preview training pipeline downloads and
+prepares AudioMNIST, LibriSpeech dev-clean, and CHiME-3, but a full 12-class training/export run
+has not yet been completed and the committed browser model remains a 10-output legacy artifact.
 
 **Known gaps and limitations:**
 

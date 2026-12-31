@@ -3,8 +3,8 @@ import { DIGIT_LABELS } from "@/lib/onnxInference";
 const specs = [
   { label: "Input", value: "16 kHz mono Float32" },
   { label: "Format", value: "ONNX (WASM)" },
-  { label: "Classes", value: "10 digits (0-9)" },
-  { label: "Unknown gate", value: "0.60 default" },
+  { label: "Classes", value: "10-class legacy / 12-class preview" },
+  { label: "Digit threshold", value: "0.60 default" },
 ];
 
 export default function ModelInfo() {
@@ -57,11 +57,10 @@ export default function ModelInfo() {
       </div>
 
       <p className="mt-5 border-t border-white/10 pt-4 text-xs leading-5 text-text-muted">
-        The current Python pipeline uses noise reduction, voice activity
-        detection, and log-mel feature extraction. These steps are too heavy to
-        reproduce in browser JavaScript. The v4.1 raw-audio ONNX export is
-        pending; this client sends raw audio and requires that export to include
-        or accept the preprocessing.
+        The v5.0 preview architecture adds learned Silence and Unknown classes.
+        The bundled ONNX artifact is still the legacy 10-class model, so it only
+        rejects low-confidence digit predictions until a trained 12-class export
+        replaces it.
       </p>
 
       <div className="mt-5 flex items-center justify-between gap-4 border-t border-white/10 pt-4 text-xs">

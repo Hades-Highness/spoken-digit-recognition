@@ -15,6 +15,9 @@ export const MODEL_URL = "/models/DigitSense_v5.0.onnx";
 /** Default minimum softmax confidence required to accept a digit. */
 export const CONFIDENCE_THRESHOLD = 0.6;
 
+/** New checkpoints add learned silence and out-of-vocabulary rejection logits. */
+export const MODEL_CLASS_COUNT = 12;
+
 export const DIGIT_LABELS: readonly number[] = [
   0, 1, 2, 3, 4, 5, 6, 7, 8, 9,
 ];
@@ -159,9 +162,12 @@ export class DigitSenseInference {
     if (!(output.data instanceof Float32Array)) {
       throw new Error("The DigitSense model returned non-float32 logits.");
     }
-    if (output.data.length !== DIGIT_LABELS.length) {
+    if (
+      output.data.length !== DIGIT_LABELS.length &&
+      output.data.length !== MODEL_CLASS_COUNT
+    ) {
       throw new Error(
-        `The model returned ${output.data.length} logits but ${DIGIT_LABELS.length} digit labels are mapped. The model and label order do not match.`,
+        `The model returned ${output.data.length} logits; expected either the legacy ${DIGIT_LABELS.length}-class preview or the ${MODEL_CLASS_COUNT}-class model.`,
       );
     }
 
@@ -210,7 +216,7 @@ export class DigitSenseInference {
   }
 }
 
-/** Applies softmax to the ten model logits and rejects low-confidence output. */
+/** Maps digit logits to digits and either learned rejection logit to Unknown. */
 export function classifyLogits(
   logits: Float32Array,
   confidenceThreshold = CONFIDENCE_THRESHOLD,
@@ -222,9 +228,12 @@ export function classifyLogits(
   ) {
     throw new Error("Confidence threshold must be between 0 and 1.");
   }
-  if (logits.length !== DIGIT_LABELS.length) {
+  if (
+    logits.length !== DIGIT_LABELS.length &&
+    logits.length !== MODEL_CLASS_COUNT
+  ) {
     throw new Error(
-      `Expected ${DIGIT_LABELS.length} digit logits, received ${logits.length}.`,
+      `Expected ${DIGIT_LABELS.length} legacy or ${MODEL_CLASS_COUNT} current logits, received ${logits.length}.`,
     );
   }
 
@@ -256,7 +265,9 @@ export function classifyLogits(
 
   return {
     digit:
-      maxConfidence < confidenceThreshold ? "Unknown" : DIGIT_LABELS[bestIndex],
+      bestIndex >= DIGIT_LABELS.length || maxConfidence < confidenceThreshold
+        ? "Unknown"
+        : DIGIT_LABELS[bestIndex],
     confidence: maxConfidence,
   };
 }

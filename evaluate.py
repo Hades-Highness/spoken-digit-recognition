@@ -19,7 +19,7 @@ import torch
 import torchaudio.functional as FA
 import torchaudio.transforms as T
 from sklearn.metrics import classification_report, confusion_matrix
-from dataset import SAMPLE_RATE, test_loader, val_loader
+from dataset import SAMPLE_RATE, create_audiomnist_dataloaders
 from model import LegacySpokenDigitCNN
 
 
@@ -28,7 +28,8 @@ def evaluate_version(model_path, version_label, loader=None, out_dir="."):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"--- Evaluating model [{version_label}] on: {device} ---")
 
-    loader = test_loader if loader is None else loader
+    if loader is None:
+        _, _, loader = create_audiomnist_dataloaders()
     os.makedirs(out_dir, exist_ok=True)
 
     mel_transform = T.MelSpectrogram(
@@ -42,7 +43,8 @@ def evaluate_version(model_path, version_label, loader=None, out_dir="."):
     all_preds, all_targets = [], []
     with torch.no_grad():
         for waveforms, targets, *_ in loader:
-            waveforms, targets = waveforms.to(device), targets.to(device)
+            waveforms = waveforms.to(device).float().div_(32768.0)
+            targets = targets.to(device)
 
             # Reproduce the 3-channel features used during training.
             mel_specs = mel_transform(waveforms)
@@ -120,6 +122,7 @@ def main():
         (p for p in candidates if p and os.path.exists(p)),
         candidates[1],
     )
+    _, val_loader, test_loader = create_audiomnist_dataloaders()
     loader = val_loader if args.split == "val" else test_loader
 
     evaluate_version(model_file, version_tag, loader=loader, out_dir=args.out_dir)

@@ -11,6 +11,10 @@ TARGET_LENGTH = 16000
 N_FFT = 1024
 HOP_LENGTH = 256
 N_MELS = 64
+NUM_DIGIT_CLASSES = 10
+SILENCE_CLASS_INDEX = 10
+UNKNOWN_CLASS_INDEX = 11
+NUM_CLASSES = 12
 
 
 def _hz_to_mel(frequency):
@@ -122,7 +126,7 @@ class FixedAdaptiveAvgPool2d(nn.Module):
 class SpokenDigitCNN(nn.Module):
     """Classify a one-second, mono, 16 kHz waveform directly."""
 
-    def __init__(self, num_classes=10):
+    def __init__(self, num_classes=NUM_CLASSES):
         super().__init__()
         self.feature_extractor = RawAudioFeatureExtractor()
         self.conv1 = nn.Sequential(
