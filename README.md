@@ -26,37 +26,38 @@
 
 ## Project Status
 
-The v4.1 web interface is currently implemented in the `web/` directory. DigitSense v5.0 is being
-prepared around the CommandSense Log-Mel frontend and training augmentations, with a raw-audio ONNX
-export for browser/WASM inference. The v4.0 model remains selectable in Gradio as a historical
-baseline.
+DigitSense v5.0 is the project's current official model. It replaces the earlier CNN backbone with
+a residual architecture adapted from CommandSense, then specializes the task for digits plus
+learned Silence and Unknown classes. It uses the CommandSense-compatible Log-Mel frontend and
+training augmentations. Its reported test accuracy is 99.77 % on the v5.0 12-class test split. The
+v4.0 model remains selectable in Gradio as a historical baseline. See the
+[v5.0 model card](model_cards/model_card_v5.0.md) for its recipe, evidence, and caveats.
 
-The v4.1 interface is an independent frontend update, not a model release, and there is no v4.1
-release tag. The v1.0 through v4.0 checkpoints remain historical baselines. The current v5.0
-model uses a 12-class residual CNN over CommandSense-compatible features. Existing raw-audio v5
-artifacts were trained with a different frontend and must be retrained/exported before testing this
-pipeline. Gradio also offers the legacy v4.0 pipeline as a baseline. **The current v5.0 work on
-`feature/v5.0` is experimental and is not the official v5 release.**
+The v4.1 web interface is an independent frontend update, not a model release. The v1.0 through
+v4.0 checkpoints remain historical baselines. The v5.0 ONNX exporter provides the raw-audio model
+used by the Next.js browser interface. A separate GitHub release/tag for v5.0 has not yet been
+published.
 
 ---
 
 ## Overview
 
-DigitSense is a spoken digit recognition project. The v5.0 training candidate's `SpokenDigitCNN`
-accepts the same three-channel Log-Mel, delta, and delta-delta features as CommandSense and uses a
-residual CNN backbone with 12 outputs: digits 0–9, Silence, and Unknown. A matching frontend is
-baked into the raw-audio ONNX graph for browser inference.
+DigitSense is a spoken digit recognition project. The v5.0 `SpokenDigitCNN` adapts CommandSense's
+residual backbone to three-channel Log-Mel, delta, and delta-delta features, with 12 outputs:
+digits 0–9, Silence, and Unknown. A matching frontend is baked into the raw-audio ONNX graph for
+browser inference.
 
-The current model (**v4.0**) reaches **99.72 % accuracy — 2,493 of 2,500 clips — on a
-speaker-independent test set of five speakers absent from training**, with 7 misclassifications
-in total and per-class recall between 99.2 % and 100 %.
+The current model (**v5.0**) has a **reported 99.77 % test accuracy** across its 12-class,
+speaker/session-disjoint test split. The previous v4.0 model reached **99.72 % on 2,500 digit-only
+clips**. These scores use different class sets and datasets, so they are not a strict
+apples-to-apples benchmark.
 
 The main contribution of the repository is the recorded progression rather than the final number.
 It documents why a naive split inflates accuracy to 98 %, and which specific changes lifted
 generalisation to unseen voices from 48 % to 99.7 %.
 
-**What this repository is:** the reproducible v4.0 pipeline (training, evaluation, ONNX/PyTorch
-inference, web demo), experimental v5.0 shared-frontend training/export code, the metrics, curves and
+**What this repository is:** the v5.0 shared-frontend training/export code, the reproducible v4.0
+pipeline (training, evaluation, ONNX/PyTorch inference, web demo), the metrics, curves and
 confusion matrices of previous trained versions, and model cards documenting their limitations.
 
 **What it is not:** a production ASR system. See [Reproducibility and limitations](#reproducibility-and-limitations).
@@ -65,22 +66,24 @@ confusion matrices of previous trained versions, and model cards documenting the
 
 ## Results
 
-### Headline (v4.0)
+### Current model results
 
-| Metric | Value | Source of truth |
-| :--- | :--- | :--- |
-| Test accuracy (5 unseen speakers, 2,500 clips) | **99.72 %** (2,493 / 2,500) | `models_data/model_v4/report_v4.txt` |
-| Best validation accuracy (5 held-out speakers) | 99.92 % | `models_data/model_v4/history_v4.json` |
-| Misclassifications | 7 | `report_v4.txt` (250 clips per class) |
-| Macro-average F1 | 0.9972 | `report_v4.txt` |
-| Parameters / checkpoint size | ≈156 K / 631,651 bytes | `models/digitsense_v4.0.pth` |
+| Version | Test accuracy | Test protocol | Evidence |
+| :--- | :---: | :--- | :--- |
+| **v5.0 (current)** | **99.77 %** (reported) | 12 classes; 250 examples per class (3,000 total) | Colab training run; see [v5.0 model card](model_cards/model_card_v5.0.md) |
+| v4.0 | 99.72 % (2,493 / 2,500) | 10 digits; 5 unseen speakers | `models_data/model_v4/report_v4.txt` |
+
+The v5.0 score is the result reported for the trained run; its Colab history, per-class report, and
+confusion matrix have not yet been added to the repository. Do not compare the two rows as if they
+used the same task or test protocol.
 
 ### Version progression
 
-All values below are read from the committed artifacts in `models_data/`. The two test columns use
+All historical values below are read from the committed artifacts in `models_data/`. The two test columns use
 **different protocols and are not comparable to each other**: `Test (1 unseen speaker)` evaluates
 on the FSDD speaker `george` (500 clips, 8 kHz), while `Test (5 unseen speakers)` uses the
-AudioMNIST multi-speaker holdout (2,500 clips, 16 kHz for v4.0).
+AudioMNIST multi-speaker holdout (2,500 clips, 16 kHz for v4.0). v5.0 uses a distinct 12-class
+test protocol and is documented separately above.
 
 | Version | What changed | Data | Rate | Input | Best val acc | Test (1 unseen speaker) | Model card |
 | :--- | :--- | :--- | :---: | :--- | :---: | :---: | :--- |
@@ -92,11 +95,15 @@ AudioMNIST multi-speaker holdout (2,500 clips, 16 kHz for v4.0).
 | v3.1 | GPU augmentations + label smoothing | 60 % FSDD / 40 % AudioMNIST | 8 kHz | 1-ch | 82.6 % | 77.40 % | [v3.1](model_cards/model_card_v3.1.md) |
 | v3.2 | 3-channel features (log-mel + Δ + Δ²) | 60 % FSDD / 40 % AudioMNIST | 8 kHz | 3-ch | 82.4 % | 85.00 % (425/500) | [v3.2](model_cards/model_card_v3.2.md) |
 | **v4.0** | 16 kHz, full AudioMNIST, 50/5/5 speaker split | AudioMNIST | 16 kHz | 3-ch | **99.92 %** | **99.72 %** (2,493/2,500) | [v4.0](model_cards/model_card_v4.0.md) |
+| **v5.0** | CommandSense frontend + real-noise augmentation; 12 classes | AudioMNIST + LibriSpeech + CHiME-3 | 16 kHz | raw audio / 3-ch frontend | **100.00 % reported** | **99.77 % reported** (3,000 clips) | [v5.0](model_cards/model_card_v5.0.md) |
 
-### Cross-version benchmark
+v5.0 expands the task with learned Silence and Unknown classes and additional speech/background
+corpora, so its score is not directly comparable to the digit-only v4.0 score above.
 
-Every checkpoint re-evaluated on one fixed 5-speaker holdout (~2,500 clips), to separate the effect
-of each change from the effect of the test set:
+### Historical v1.0–v4.0 holdout benchmark
+
+This archived comparison evaluated v1.0–v4.0 on a fixed five-speaker holdout (~2,500 clips). Its
+scores are historical and separate from the current combined validation-plus-personal benchmark:
 
 ![Model progression benchmark](models_data/benchmark_comparison.png)
 
@@ -111,7 +118,28 @@ of each change from the effect of the test set:
 | v3.2 | 3-channel spectrograms | 8 kHz | 3-ch | 95.4 % |
 | v4.0 | High-resolution AudioMNIST | 16 kHz | 3-ch | 99.72 % |
 
-### What the progression shows
+### Combined AudioMNIST + personal recordings benchmark
+
+The chart uses one accuracy per version, pooled over the 2,500-clip AudioMNIST validation split
+and 30 personal recordings (2,530 clips total). Each clip contributes one result; the personal
+recordings are a small 1.2 % supplement, not a separately weighted score.
+
+![DigitSense v1.0–v5.0 benchmark](models_data/benchmark_v1_v5/accuracy_comparison.png)
+
+It uses each checkpoint's own feature frontend and plain top-1 argmax, with no web confidence
+threshold. The personal set is kept outside training while it contributes to this evaluation.
+
+The historical v4.0 result of **99.72 %** remains intact: it is from a separate 2,500-clip test
+split scored with the v4.0 pipeline. It is not replaced by, or directly comparable to, the new
+validation-plus-personal score. The earlier 70.36 % was a different validation run with the web
+0.60 rejection threshold: it rejected 731 of 2,500 clips as Unknown, while accepted predictions
+were 99.43 % accurate. That thresholded validation score is not the historical test score or the
+top-1 metric used for this comparison.
+
+The [full benchmark report](models_data/benchmark_v1_v5/README.md) includes the single combined
+score for every version, per-digit metrics, confusion matrices, and per-recording predictions.
+
+### What the historical holdout benchmark shows
 
 - **A random split hides speaker overfitting.** v1.0 reaches 98.4 % in-distribution and 66.5 % on
   unseen speakers: the model was partly recognising voices rather than digits.
@@ -139,9 +167,10 @@ and the caveats that apply to its numbers.
 | v3.0 | [model_card_v3.0.md](model_cards/model_card_v3.0.md) | Speaker diversity: the largest single gain |
 | v3.1 | [model_card_v3.1.md](model_cards/model_card_v3.1.md) | Augmentation that works once the data supports it |
 | v3.2 | [model_card_v3.2.md](model_cards/model_card_v3.2.md) | Dynamic features and temporal resolution |
-| v4.0 | [model_card_v4.0.md](model_cards/model_card_v4.0.md) | **Current release**: 16 kHz, 50/5/5 speaker split |
-| v4.1 | [MODEL_CARD_v4.1.md](model_cards/MODEL_CARD_v4.1.md) | Browser/WASM interface; raw-audio export pending |
-| v5.0 Preview | [model_card_v5.0-preview.md](model_cards/model_card_v5.0-preview.md) | Experimental trained 12-class model; not released |
+| v4.0 | [model_card_v4.0.md](model_cards/model_card_v4.0.md) | Historical model release: 16 kHz, 50/5/5 speaker split |
+| v4.1 | [model_card_v4.1.md](model_cards/model_card_v4.1.md) | Historical browser interface milestone; model compatibility delivered in v5.0 |
+| **v5.0** | [model_card_v5.0.md](model_cards/model_card_v5.0.md) | **Current official model**: 12 classes, CommandSense-compatible frontend |
+| v5.0 Preview | [model_card_v5.0-preview.md](model_cards/model_card_v5.0-preview.md) | Archived experiment; checkpoint and exports removed |
 
 Cards with completed training link back to the four artifacts in `models_data/model_v<version>/`: `report_v*.txt`
 (per-class precision / recall / F1), `history_v*.json` (per-epoch accuracy and loss), `curve_v*.png`
@@ -311,9 +340,9 @@ python train.py
 | Checkpoint selection | Best validation accuracy → `models/digitsense_v5.0.pth` |
 | Outputs | `models/digitsense_v5.0.pth`, `curve_v5.0.png`, `history_v5.0.json` |
 
-The existing raw-audio v5 checkpoint and ONNX exports were trained with a different frontend and
-are not compatible with this pipeline. They were preserved under `*-raw-preview` filenames. Train a
-new checkpoint before exporting or evaluating the aligned v5.0 model.
+The earlier raw-audio v5 preview checkpoint and ONNX exports used a different frontend and are not
+compatible with this pipeline. Those preview model files have been removed; the current checkpoint
+and exports use the aligned v5.0 frontend.
 
 The history JSON also records the configuration that produced it, under a `config` key. On CUDA,
 training uses mixed precision and cuDNN benchmarking. The cosine schedule reaches its minimum
@@ -422,9 +451,8 @@ The exporter first checks parity between the training and ONNX frontends, then w
 residual model to `onnx/digitsense_v5.0.onnx` and `onnx/digitsense_v5.0.int8.onnx` at opset 17, and copies the full-precision graph to
 `web/public/models/DigitSense_v5.0-shared-frontend.onnx` for the Next.js client. Both graphs accept mono,
 normalized 16 kHz audio as `float32`; the batch dimension is dynamic. Gradio can select either
-export explicitly or use the v5.0 PyTorch checkpoint. Re-export after retraining: old raw-audio
-artifacts do not contain the shared frontend and are not compatible with this candidate. The prior
-artifacts remain available under `*-raw-preview` filenames.
+export explicitly or use the v5.0 PyTorch checkpoint. Re-export after retraining: the obsolete
+preview exports were removed and must not be used with the current model.
 
 ---
 
@@ -436,6 +464,7 @@ artifacts remain available under `*-raw-preview` filenames.
 | [LibriSpeech dev-clean](https://www.openslr.org/12) | Candidate Unknown speech; full utterances whose transcript has no digit token | `aria2c`/`urllib`; extracted under `data/LibriSpeech/dev-clean/` | CC BY 4.0 |
 | [CHiME-3 background noise](https://huggingface.co/datasets/chimechallenge/chime3-background-noise) | Candidate Silence/no-speech examples; CH1 background recordings only | `aria2c`/`urllib`; normalized to `data/CHiME3/backgrounds/` | CC BY 4.0 |
 | [FSDD](https://github.com/Jakobovski/free-spoken-digit-dataset) | Historical v1.0–v3.2 digit source | `{digit}_{speakerName}_{index}.wav` | CC BY-SA 4.0 |
+| [Personal recordings](personal_recordings/README.md) | Small supplementary set added to AudioMNIST validation; 3 recordings per digit | `personal_recordings/<digit>/` | Personal recordings included for this benchmark |
 
 - **v4.0** uses AudioMNIST only, with a 50 / 5 / 5 speaker split.
 - **v5.0** uses AudioMNIST as the only positive digit source. It adds LibriSpeech
@@ -456,20 +485,27 @@ artifacts remain available under `*-raw-preview` filenames.
 
 ## Reproducibility and limitations
 
-**Reproducible today:** v4.0 evaluation/inference and the v5.0 shared-frontend training/export
-pipeline. The existing raw-audio v5 checkpoint and ONNX files predate this pipeline and are rejected
-by the Gradio v5 loader; train and export a new checkpoint before testing it. Neither v5 model is an
-official release.
+**Reproducible today:** the v1.0–v5.0 inference benchmark (when the checkpoints and local datasets
+are present), v4.0 evaluation/inference, and the v5.0 shared-frontend training/export pipeline. Run
+`python benchmarks/benchmark_models.py` to regenerate the benchmark outputs; it does not train
+models or download datasets. The v5.0 score in the model card is reported from the Colab run; its
+full history and per-class test report still need to be added to make that result independently
+auditable. A GitHub release/tag and downloadable release assets have not yet been published.
 
 **Known gaps and limitations:**
 
 - **The v4.0 checkpoint is historical.** The current `train.py` produces a separate v5.0
   feature-input checkpoint; v4.0 remains selectable in Gradio as the legacy feature-input baseline.
+- **CommandSense scaling is a promising hypothesis, not a result of this experiment.** DigitSense
+  v5.0 shows that its shared frontend/training recipe can learn this 12-class dataset. It does not
+  prove how CommandSense will perform on a much larger corpus or its different 37-class task; that
+  needs its own controlled training and held-out evaluation.
 - **Historical checkpoints are not loadable by the current architecture.** v1.0–v3.1 used 1-channel
   log-mel, while `model.py` builds `Conv2d(in_channels=3, ...)`. Verify with
   `python -c "import torch; print(torch.load('models/digitsense_v1.0.pth')['conv1.0.weight'].shape)"`.
-- **The cross-version benchmark is not reproducible.** It is backed only by an image, and its
-  speaker list contradicts `dataset.py` (see [Cross-version benchmark](#cross-version-benchmark)).
+- **The combined benchmark is a validation metric, not an independent test.** v4.0 and v5.0
+  checkpoints were selected using their validation data; the historical v4.0 99.72 % score is
+  retained separately from the combined validation-plus-personal score.
 - **Metrics are single-run.** Training was unseeded for every version up to v3.2; the patch adding
   a seed to `train.py` does not retroactively make those runs reproducible.
 - Clips are force-fitted to 1.0 s, so utterances longer than one second are truncated, and shorter
@@ -486,12 +522,14 @@ official release.
       opset-17 ONNX export path for browser/WASM inference.
 - [ ] Re-run v4.0 with the seed in place and record the true configuration and epoch count, then
       update `history_v4.json` and the [v4.0 model card](model_cards/model_card_v4.0.md).
-- [ ] Commit the benchmark script and its CSV/JSON output, and settle the holdout speaker list.
+- [x] Add the combined v1.0–v5.0 benchmark script and results for AudioMNIST validation plus
+      personal recordings.
 - [ ] Add a screenshot or short GIF of the web interface to the README and to
       [Web app](#web-app).
 - [ ] Add a smoke-test suite and a CI workflow (lint, `python model.py`, one training batch).
 - [ ] Pin dependency versions, or add a `pyproject.toml` / lock file.
 - [ ] Record the hardware used and the wall-clock training time per version.
+- [ ] Publish a v5.0 GitHub release/tag with the checkpoint, ONNX models, and full test artifacts.
 - [ ] Add a BibTeX entry for the project itself so others can cite DigitSense.
 - [ ] Restore the historical 8 kHz pipelines in an `archive/` folder if the v1.0–v3.2 checkpoints
       are to remain comparable.
