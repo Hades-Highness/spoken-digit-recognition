@@ -3,14 +3,14 @@
 | Field | Value |
 | :--- | :--- |
 | Version | **v5.0 Preview — experimental, unreleased** |
-| Status | Experimental 12-class checkpoint available locally; not an official release |
+| Status | Archived experiment; its checkpoint and ONNX exports have been removed |
 | Task | English spoken digit classification with learned Silence and Unknown rejection classes |
 | Outputs | `0`–`9`, `_silence_` (index 10), `_unknown_` (index 11) |
 | Primary digit dataset | AudioMNIST — 60 speakers, 30,000 clips |
 | Input | Mono raw audio, 16 kHz, one second |
 | Architecture | `PreviewSpokenDigitCNN`; original CNN with three in-model audio feature channels |
-| Checkpoint | `models/digitsense_v5.0-preview.pth` |
-| Browser ONNX | `web/public/models/DigitSense_v5.0-preview.onnx` (12 logits) |
+| Checkpoint | Removed; historical model weights are no longer distributed |
+| Browser ONNX | Removed; use the current v5.0 model card for supported exports |
 | Training source | Historical v5.0 preview implementation; current `train.py` trains the residual candidate |
 
 ## Intended data recipe
@@ -33,9 +33,9 @@ batch conversion, augmentations, and model training run on the selected PyTorch 
 
 ## Limitations and evaluation status
 
-The tracked preview history is a historical validation run on clean, dataset-derived clips; it
-predates the preserved preview checkpoint and is not evidence that this checkpoint works in
-real-world use.
+The tracked preview history is a historical validation run on clean, dataset-derived clips. The
+preview checkpoint and ONNX exports have been removed; this card and its history artifacts remain
+only to document the experiment.
 In particular:
 
 - A digit-free LibriSpeech transcript does not prove that the recording contains no spoken digit.
