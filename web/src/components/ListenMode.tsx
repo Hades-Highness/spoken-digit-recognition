@@ -28,8 +28,9 @@ type SessionStatus = "idle" | "loading" | "listening" | "error";
 
 const STATUS_MESSAGES: Record<SessionStatus, string> = {
   idle: "Tap the microphone to start listening.",
-  loading: "Loading DigitSense v4.1 and opening the microphone.",
-  listening: "Listening at 16 kHz. Detections appear in the history panel.",
+  loading: "Loading DigitSense v5.0 and opening the microphone.",
+  listening:
+    "Listening at 16 kHz. Only voice-active windows are classified.",
   error: "The recognition session stopped.",
 };
 

@@ -10,7 +10,8 @@ import {
 import {
   decodeRecording,
   getWaveformEnvelope,
-  prepareInferenceWindow,
+  prepareInferenceWindows,
+  selectMostConsistentPrediction,
 } from "@/lib/singleAudio";
 
 const MAX_RECORDING_MS = 5000;
@@ -318,9 +319,12 @@ export default function AnalyzeMode({
     setErrorMessage(null);
     setResult(null);
     try {
-      const input = prepareInferenceWindow(audio);
+      const windows = prepareInferenceWindows(audio);
       await loadModel();
-      const inferenceResult = await runInference(input, calibration);
+      const predictions = await Promise.all(
+        windows.map((input) => runInference(input, calibration)),
+      );
+      const inferenceResult = selectMostConsistentPrediction(predictions);
       if (mountedRef.current) {
         setResult(inferenceResult);
       }

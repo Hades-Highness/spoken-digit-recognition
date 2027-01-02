@@ -1,6 +1,6 @@
 import type * as OrtTypes from "onnxruntime-web";
 
-/** Native sample rate expected by the v4.1 ONNX graph. */
+/** Native sample rate expected by the V5.0 ONNX graph. */
 export const SAMPLE_RATE = 16000;
 
 /** The current web pipeline sends one second of raw mono audio per inference. */
@@ -9,11 +9,14 @@ export const WINDOW_SAMPLES = SAMPLE_RATE;
 /** Consecutive listen-mode windows overlap by 50 percent. */
 export const HOP_SAMPLES = WINDOW_SAMPLES / 2;
 
-/** Release artifact served from the public folder. */
-export const MODEL_URL = "/models/DigitSense_v4.1.onnx";
+/** Current trained residual v5.0 graph. */
+export const MODEL_URL = "/models/DigitSense_v5.0-shared-frontend.onnx";
 
 /** Default minimum softmax confidence required to accept a digit. */
 export const CONFIDENCE_THRESHOLD = 0.6;
+
+/** New checkpoints add learned silence and out-of-vocabulary rejection logits. */
+export const MODEL_CLASS_COUNT = 12;
 
 export const DIGIT_LABELS: readonly number[] = [
   0, 1, 2, 3, 4, 5, 6, 7, 8, 9,
@@ -159,9 +162,12 @@ export class DigitSenseInference {
     if (!(output.data instanceof Float32Array)) {
       throw new Error("The DigitSense model returned non-float32 logits.");
     }
-    if (output.data.length !== DIGIT_LABELS.length) {
+    if (
+      output.data.length !== DIGIT_LABELS.length &&
+      output.data.length !== MODEL_CLASS_COUNT
+    ) {
       throw new Error(
-        `The model returned ${output.data.length} logits but ${DIGIT_LABELS.length} digit labels are mapped. The model and label order do not match.`,
+        `The model returned ${output.data.length} logits; expected either the legacy ${DIGIT_LABELS.length}-class model or the current ${MODEL_CLASS_COUNT}-class model.`,
       );
     }
 
@@ -186,7 +192,7 @@ export class DigitSenseInference {
     const response = await fetch(MODEL_URL);
     if (!response.ok) {
       throw new Error(
-        `Unable to load ${MODEL_URL} (HTTP ${response.status}). Place the DigitSense v4.1 raw-audio ONNX artifact in web/public/models/.`,
+        `Unable to load ${MODEL_URL} (HTTP ${response.status}). Train and export the shared-frontend DigitSense v5.0 model first.`,
       );
     }
 
@@ -210,7 +216,7 @@ export class DigitSenseInference {
   }
 }
 
-/** Applies softmax to the ten model logits and rejects low-confidence output. */
+/** Maps digit logits to digits and either learned rejection logit to Unknown. */
 export function classifyLogits(
   logits: Float32Array,
   confidenceThreshold = CONFIDENCE_THRESHOLD,
@@ -222,9 +228,12 @@ export function classifyLogits(
   ) {
     throw new Error("Confidence threshold must be between 0 and 1.");
   }
-  if (logits.length !== DIGIT_LABELS.length) {
+  if (
+    logits.length !== DIGIT_LABELS.length &&
+    logits.length !== MODEL_CLASS_COUNT
+  ) {
     throw new Error(
-      `Expected ${DIGIT_LABELS.length} digit logits, received ${logits.length}.`,
+      `Expected ${DIGIT_LABELS.length} legacy or ${MODEL_CLASS_COUNT} current logits, received ${logits.length}.`,
     );
   }
 
@@ -256,7 +265,9 @@ export function classifyLogits(
 
   return {
     digit:
-      maxConfidence < confidenceThreshold ? "Unknown" : DIGIT_LABELS[bestIndex],
+      bestIndex >= DIGIT_LABELS.length || maxConfidence < confidenceThreshold
+        ? "Unknown"
+        : DIGIT_LABELS[bestIndex],
     confidence: maxConfidence,
   };
 }

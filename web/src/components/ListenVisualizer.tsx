@@ -4,9 +4,15 @@ import { AnimatePresence, motion } from "framer-motion";
 import type { CSSProperties } from "react";
 
 const CIRCULAR_WAVE_BARS = Array.from({ length: 48 }, (_, index) => ({
-  angle: (index / 48) * 360,
-  height: 7 + ((Math.sin(index * 1.73) + 1) / 2) * 9,
-  amplitude: 0.45 + ((Math.sin(index * 0.61) + 1) / 2) * 0.55,
+  angle: Math.round(((index / 48) * 360) * 1000) / 1000,
+  height:
+    Math.round(
+      (7 + ((Math.sin(index * 1.73) + 1) / 2) * 9) * 1000,
+    ) / 1000,
+  amplitude:
+    Math.round(
+      (0.45 + ((Math.sin(index * 0.61) + 1) / 2) * 0.55) * 1000,
+    ) / 1000,
 }));
 
 export type HistoryEntry = {

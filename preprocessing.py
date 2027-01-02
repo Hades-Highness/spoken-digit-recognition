@@ -30,6 +30,7 @@ VAD_THRESHOLD = 0.5
 MIN_SPEECH_DURATION_MS = 100  # digits can be short bursts; keep this low
 MIN_SILENCE_DURATION_MS = 100  # gap needed to treat two bursts as separate digits
 SPEECH_PAD_MS = 30  # padding kept around each detected burst
+V5_VAD_CONTEXT_MS = 100
 
 _vad_model = None
 _mel_transform = T.MelSpectrogram(
@@ -73,9 +74,8 @@ def _decode_with_av(file_path):
     return np.concatenate(chunks).astype(np.float32)
 
 
-def load_audio(file_path):
-    """Load a clip as mono float32 at SAMPLE_RATE. Raises AudioProcessingError
-    on anything unreadable, silent, or too short to be meaningful speech."""
+def load_audio(file_path, normalize=True, allow_silence=False):
+    """Load mono float32 audio at SAMPLE_RATE, optionally normalizing its level."""
     try:
         waveform, sr = librosa.load(file_path, sr=SAMPLE_RATE, mono=True)
     except Exception as librosa_exc:
@@ -104,10 +104,43 @@ def load_audio(file_path):
         raise AudioProcessingError("The recording contains invalid audio data.")
 
     peak = np.abs(waveform).max()
-    if peak < 1e-4:
+    if peak < 1e-4 and not allow_silence:
         raise AudioProcessingError("The recording is silent — no audio was captured.")
 
-    return waveform
+    if normalize:
+        rms = np.sqrt(np.mean(np.square(waveform)))
+        gain = np.clip(0.1 / max(float(rms), 1e-6), 0.1, 10.0)
+        waveform = np.clip(waveform * gain, -0.99, 0.99)
+    return waveform.astype(np.float32)
+
+
+def prepare_raw_audio_windows(waveform):
+    """Make normalized, overlapping one-second windows for the v5 raw model."""
+    waveform = np.asarray(waveform, dtype=np.float32)
+    if waveform.ndim != 1 or waveform.size == 0:
+        raise AudioProcessingError("The recording has no usable mono audio.")
+    if not np.isfinite(waveform).all():
+        raise AudioProcessingError("The recording contains invalid audio data.")
+
+    last_start = max(0, waveform.size - TARGET_LENGTH)
+    hop_length = TARGET_LENGTH // 4
+    starts = list(range(0, last_start + 1, hop_length))
+    if starts[-1] != last_start:
+        if last_start - starts[-1] < hop_length:
+            starts[-1] = last_start
+        else:
+            starts.append(last_start)
+
+    windows = []
+    for start in starts:
+        window = np.zeros(TARGET_LENGTH, dtype=np.float32)
+        available = min(TARGET_LENGTH, waveform.size - start)
+        window[:available] = waveform[start : start + available]
+
+        rms = np.sqrt(np.mean(np.square(window)))
+        gain = np.clip(0.1 / max(float(rms), 1e-6), 0.1, 10.0)
+        windows.append(np.clip(window * gain, -0.99, 0.99).astype(np.float32))
+    return windows
 
 
 def denoise(waveform):
@@ -137,6 +170,15 @@ def detect_speech_segments(waveform):
         return_seconds=False,
     )
     return [(ts["start"], ts["end"]) for ts in timestamps]
+
+
+def expand_vad_segment(waveform, start, end):
+    context_samples = SAMPLE_RATE * V5_VAD_CONTEXT_MS // 1000
+    return waveform[
+        max(0, start - context_samples) : min(
+            waveform.shape[0], end + context_samples
+        )
+    ]
 
 
 def _fix_length(waveform):
@@ -169,11 +211,14 @@ def extract_features(waveform_segment):
     return features
 
 
-def prepare_single(file_path):
-    """Full pipeline for Single Digit mode: load, denoise, VAD-trim to the
-    speech span, extract features. Returns (waveform_np, segments, feature_tensor)."""
+def prepare_single(file_path, apply_denoising=True):
+    """Load, optionally denoise, VAD-trim and extract Single Digit features.
+
+    Returns (waveform_np, segments, feature_tensor).
+    """
     waveform = load_audio(file_path)
-    waveform = denoise(waveform)
+    if apply_denoising:
+        waveform = denoise(waveform)
 
     segments = detect_speech_segments(waveform)
     if not segments:
@@ -186,11 +231,14 @@ def prepare_single(file_path):
     return waveform, segments, features
 
 
-def prepare_multi(file_path):
-    """Full pipeline for Multi-Digit mode: load, denoise, split into per-burst
-    VAD segments, extract features for each. Returns (waveform_np, segments, [feature_tensor, ...])."""
+def prepare_multi(file_path, apply_denoising=True):
+    """Load, optionally denoise, split on VAD bursts and extract features.
+
+    Returns (waveform_np, segments, [feature_tensor, ...]).
+    """
     waveform = load_audio(file_path)
-    waveform = denoise(waveform)
+    if apply_denoising:
+        waveform = denoise(waveform)
 
     segments = detect_speech_segments(waveform)
     if not segments:

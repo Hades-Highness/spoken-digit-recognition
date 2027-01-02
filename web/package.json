@@ -1,6 +1,6 @@
 {
   "name": "digitsense-web",
-  "version": "4.1.0",
+  "version": "5.0.0",
   "private": true,
   "scripts": {
     "postinstall": "node scripts/copy-ort-runtime.mjs",
@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "framer-motion": "^14.6.0",
-    "next": "16.4.2",
+    "next": "16.5.3",
     "onnxruntime-web": "^1.30.0",
     "react": "19.3.0",
     "react-dom": "19.3.0"
@@ -24,7 +24,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.4.2",
+    "eslint-config-next": "16.5.3",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

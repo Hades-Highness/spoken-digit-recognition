@@ -15,7 +15,6 @@ data/
 *.pt
 
 # ONNX export
-onnx/
 export_all_to_onnx.py
 
 # Web Environment (Next.js / Node)

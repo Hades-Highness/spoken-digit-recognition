@@ -1,9 +1,4 @@
-"""DigitSense — Gradio interface for spoken-digit recognition.
-
-Pulls preprocessing (VAD, denoising, feature extraction) from preprocessing.py
-and model loading/inference from inference.py. See those files for the
-feature-pipeline and ONNX/PyTorch backend details.
-"""
+"""DigitSense Gradio interface with legacy v4 and selectable v5 backends."""
 
 import logging
 
@@ -14,8 +9,25 @@ from matplotlib.figure import Figure
 
 matplotlib.use("Agg")
 
-from inference import CONFIDENCE_THRESHOLD, MODEL_VERSION_LABEL, InferenceEngine
-from preprocessing import AudioProcessingError, prepare_multi, prepare_single
+from inference import (
+    CONFIDENCE_THRESHOLD,
+    MODEL_CHOICES,
+    MODEL_V4,
+    MODEL_V5_PYTORCH,
+    V5_CLASS_NAMES,
+    InferenceEngine,
+    ModelUnavailableError,
+    V5InferenceEngine,
+)
+from preprocessing import (
+    AudioProcessingError,
+    detect_speech_segments,
+    expand_vad_segment,
+    load_audio,
+    prepare_multi,
+    prepare_raw_audio_windows,
+    prepare_single,
+)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -31,7 +43,21 @@ EMBER = "#F5A65B"
 ALERT = "#EF6461"
 MIST = "#9AA0B4"
 
-engine = InferenceEngine()
+_engines = {}
+
+
+def get_engine(model_choice):
+    if model_choice not in MODEL_CHOICES:
+        raise ValueError(f"Unknown model choice: {model_choice}")
+    if model_choice not in _engines:
+        if model_choice == MODEL_V4:
+            _engines[model_choice] = InferenceEngine()
+        else:
+            _engines[model_choice] = V5InferenceEngine(model_choice)
+    return _engines[model_choice]
+
+
+default_engine = get_engine(MODEL_V5_PYTORCH)
 
 
 # ==============================================================================
@@ -105,7 +131,10 @@ def render_single_result(digit, confidence):
     pct = confidence * 100
 
     if accepted:
-        digit_html = f'<div class="digit-display" style="color:{SIGNAL}">{digit}</div>'
+        digit_color = EMBER if digit in ("Silence", "Unknown") else SIGNAL
+        digit_html = (
+            f'<div class="digit-display" style="color:{digit_color}">{digit}</div>'
+        )
     else:
         digit_html = (
             f'<div class="reject-message" style="color:{ALERT}">'
@@ -128,8 +157,11 @@ def render_multi_result(results):
     chips = []
     for digit, confidence in results:
         color = _confidence_color(confidence)
+        label = "?" if digit == "Unknown" else digit
         if confidence >= CONFIDENCE_THRESHOLD:
-            chips.append(f'<span class="digit-chip" style="color:{color}">{digit}</span>')
+            chips.append(
+                f'<span class="digit-chip" style="color:{color}">{label}</span>'
+            )
         else:
             chips.append(f'<span class="digit-chip" style="color:{ALERT}">?</span>')
 
@@ -151,18 +183,114 @@ def render_error(message):
 # Prediction handlers
 # ==============================================================================
 
-def predict(file_path, mode):
+def _normalize_for_vad(waveform):
+    rms = float(np.sqrt(np.mean(np.square(waveform))))
+    gain = np.clip(0.1 / max(rms, 1e-6), 0.1, 10.0)
+    return np.clip(waveform * gain, -0.99, 0.99).astype(np.float32)
+
+
+def _aggregate_v5_predictions(predictions):
+    if not predictions:
+        raise AudioProcessingError("No usable audio windows were found.")
+
+    probabilities = np.mean(
+        np.stack([prediction[2] for prediction in predictions]),
+        axis=0,
+    )
+    digit = int(np.argmax(probabilities))
+    return digit, float(probabilities[digit]), probabilities
+
+
+def _v5_label(class_index):
+    return class_index if class_index < 10 else V5_CLASS_NAMES[class_index]
+
+
+def _predict_v5_single(file_path, engine):
+    waveform = load_audio(file_path, normalize=False, allow_silence=True)
+    segments = detect_speech_segments(_normalize_for_vad(waveform))
+
+    if segments:
+        candidate_audio = expand_vad_segment(waveform, *segments[0])
+    else:
+        candidate_audio = waveform
+
+    windows = prepare_raw_audio_windows(candidate_audio)
+    digit, confidence, probabilities = _aggregate_v5_predictions(
+        [engine.predict_raw(window) for window in windows]
+    )
+    return waveform, segments, _v5_label(digit), confidence, probabilities
+
+
+def _predict_v5_multi(file_path, engine):
+    waveform = load_audio(file_path, normalize=False, allow_silence=True)
+    segments = detect_speech_segments(_normalize_for_vad(waveform))
+    if not segments:
+        raise AudioProcessingError("No speech detected in the recording.")
+
+    results = []
+    probability_rows = []
+    for start, end in segments:
+        segment_audio = expand_vad_segment(waveform, start, end)
+        windows = prepare_raw_audio_windows(segment_audio)
+        digit, confidence, probabilities = _aggregate_v5_predictions(
+            [engine.predict_raw(window) for window in windows]
+        )
+        results.append((_v5_label(digit), confidence))
+        probability_rows.append(probabilities)
+    return waveform, segments, results, probability_rows
+
+
+def predict(file_path, mode, apply_denoising, model_choice):
     empty_plot = None
 
     if file_path is None:
         return render_error("Record or upload an audio clip first."), empty_plot, empty_plot, ""
 
+    engine = get_engine(model_choice)
     if not engine.is_ready:
         return render_error(engine.status_message), empty_plot, empty_plot, ""
 
     try:
+        if model_choice != MODEL_V4:
+            if mode == MODE_MULTI:
+                waveform, segments, results, probability_rows = _predict_v5_multi(
+                    file_path, engine
+                )
+                result_html = render_multi_result(results)
+                waveform_plot = plot_waveform(waveform, segments=segments)
+                probs_text = [
+                    engine.status_message,
+                    *(
+                        f"Segment {segment_index + 1} ({V5_CLASS_NAMES[int(np.argmax(probs))]}): "
+                        + ", ".join(
+                            f"{V5_CLASS_NAMES[index]} {probs[index] * 100:.1f}%"
+                            for index in range(len(V5_CLASS_NAMES))
+                        )
+                        for segment_index, probs in enumerate(probability_rows)
+                    ),
+                ]
+                return result_html, waveform_plot, None, "\n".join(probs_text)
+
+            waveform, segments, digit, confidence, probs = _predict_v5_single(
+                file_path, engine
+            )
+            result_html = render_single_result(digit, confidence)
+            waveform_plot = plot_waveform(waveform, segments=segments)
+            probs_text = "\n".join(
+                [
+                    engine.status_message,
+                    *(
+                        f"{V5_CLASS_NAMES[index]}: {probs[index] * 100:.2f}%"
+                        for index in range(len(V5_CLASS_NAMES))
+                    ),
+                ]
+            )
+            return result_html, waveform_plot, None, probs_text
+
         if mode == MODE_MULTI:
-            waveform, segments, feature_list = prepare_multi(file_path)
+            waveform, segments, feature_list = prepare_multi(
+                file_path, apply_denoising=apply_denoising
+            )
 
             results = [engine.predict(f)[:2] for f in feature_list]
             result_html = render_multi_result(results)
@@ -170,20 +298,35 @@ def predict(file_path, mode):
             waveform_plot = plot_waveform(waveform, segments=segments)
             mel_plot = plot_mel(feature_list[0])
             probs_text = "\n".join(
-                f"Segment {i + 1}: digit {d} ({c * 100:.1f}%)"
-                for i, (d, c) in enumerate(results)
+                [
+                    engine.status_message,
+                    *(
+                        f"Segment {i + 1}: digit {d} ({c * 100:.1f}%)"
+                        for i, (d, c) in enumerate(results)
+                    ),
+                ]
             )
         else:
-            waveform, segments, feature_tensor = prepare_single(file_path)
+            waveform, segments, feature_tensor = prepare_single(
+                file_path, apply_denoising=apply_denoising
+            )
             digit, confidence, probs = engine.predict(feature_tensor)
             result_html = render_single_result(digit, confidence)
 
             waveform_plot = plot_waveform(waveform, segments=segments)
             mel_plot = plot_mel(feature_tensor)
-            probs_text = "\n".join(f"Digit {i}: {probs[i] * 100:.2f}%" for i in range(10))
+            probs_text = "\n".join(
+                [
+                    engine.status_message,
+                    *(f"Digit {i}: {probs[i] * 100:.2f}%" for i in range(10)),
+                ]
+            )
 
         return result_html, waveform_plot, mel_plot, probs_text
 
+    except ModelUnavailableError as exc:
+        logger.info("Selected model unavailable: %s", exc)
+        return render_error(str(exc)), empty_plot, empty_plot, engine.status_message
     except AudioProcessingError as exc:
         logger.info("Audio rejected: %s", exc)
         return render_error(str(exc)), empty_plot, empty_plot, ""
@@ -301,19 +444,38 @@ with gr.Blocks(title="DigitSense") as demo:
             gr.Markdown("# DigitSense")
             gr.Markdown("Spoken digit recognition")
         with gr.Column(scale=0, min_width=140):
-            gr.HTML(f'<div class="version-badge">{MODEL_VERSION_LABEL}</div>')
-
-    if not engine.is_ready:
-        gr.HTML(render_error(engine.status_message))
-    else:
-        gr.HTML(f'<div class="confidence-label" style="color:{MIST}">{engine.status_message}</div>')
+            gr.HTML('<div class="version-badge">v4.0 + v5.0</div>')
 
     with gr.Row():
         with gr.Column():
+            model_selector = gr.Dropdown(
+                choices=list(MODEL_CHOICES),
+                value=MODEL_V5_PYTORCH,
+                label="Model backend",
+                info=(
+                    "The latest v5.0 checkpoint is selected by default; v4.0 "
+                    "remains available as a legacy baseline."
+                ),
+            )
+            model_status_display = gr.Textbox(
+                value=default_engine.status_message,
+                label="Selected backend status",
+                interactive=False,
+            )
+            model_selector.change(
+                fn=lambda model_choice: get_engine(model_choice).status_message,
+                inputs=[model_selector],
+                outputs=[model_status_display],
+            )
             mode_selector = gr.Radio(
                 choices=[MODE_SINGLE, MODE_MULTI],
                 value=MODE_SINGLE,
                 label="Mode",
+            )
+            denoising_toggle = gr.Checkbox(
+                value=False,
+                label="Reduce background noise (v4 only)",
+                info="v5 stays on raw audio to match its training pipeline.",
             )
             audio_input = gr.Audio(
                 label="Record or upload",
@@ -337,7 +499,7 @@ with gr.Blocks(title="DigitSense") as demo:
 
     predict_button.click(
         fn=predict,
-        inputs=[audio_input, mode_selector],
+        inputs=[audio_input, mode_selector, denoising_toggle, model_selector],
         outputs=[result_display, waveform_output, mel_output, probs_output],
     )
 

@@ -47,7 +47,7 @@ export default function Header({ onOpenSettings }: HeaderProps) {
           </span>
 
           <span className="rounded-full border border-white/15 px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.18em] text-text-muted">
-            v4.1
+            v5.0
           </span>
         </div>
 

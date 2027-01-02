@@ -1,9 +1,9 @@
-"""Confusion matrix and classification report for a DigitSense checkpoint.
+"""Confusion matrix and classification report for a legacy DigitSense checkpoint.
 
-Reproduces the v4.0 feature recipe (16 kHz, 3-channel log-mel + deltas), which
-is the only recipe the current model.py can consume: it expects 3 input
-channels. Checkpoints v1.0-v3.1 were trained on 1-channel log-mel and cannot be
-evaluated with this script without restoring their model definition.
+Reproduces the v4.0 feature recipe (16 kHz, 3-channel log-mel + deltas) using
+LegacySpokenDigitCNN. The v5.0 SpokenDigitCNN accepts raw audio instead.
+Checkpoints v1.0-v3.1 were trained on 1-channel log-mel and cannot be evaluated
+with this script without restoring their model definition.
 
 Usage:
     python evaluate.py                        # v4.0 on the test split
@@ -19,8 +19,8 @@ import torch
 import torchaudio.functional as FA
 import torchaudio.transforms as T
 from sklearn.metrics import classification_report, confusion_matrix
-from dataset import SAMPLE_RATE, test_loader, val_loader
-from model import SpokenDigitCNN
+from dataset import SAMPLE_RATE, create_audiomnist_dataloaders
+from model import LegacySpokenDigitCNN
 
 
 def evaluate_version(model_path, version_label, loader=None, out_dir="."):
@@ -28,21 +28,23 @@ def evaluate_version(model_path, version_label, loader=None, out_dir="."):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"--- Evaluating model [{version_label}] on: {device} ---")
 
-    loader = test_loader if loader is None else loader
+    if loader is None:
+        _, _, loader = create_audiomnist_dataloaders()
     os.makedirs(out_dir, exist_ok=True)
 
     mel_transform = T.MelSpectrogram(
         sample_rate=SAMPLE_RATE, n_fft=1024, hop_length=256, n_mels=64
     ).to(device)
 
-    model = SpokenDigitCNN(num_classes=10).to(device)
+    model = LegacySpokenDigitCNN(num_classes=10).to(device)
     model.load_state_dict(torch.load(model_path, map_location=device))
     model.eval()
 
     all_preds, all_targets = [], []
     with torch.no_grad():
-        for waveforms, targets in loader:
-            waveforms, targets = waveforms.to(device), targets.to(device)
+        for waveforms, targets, *_ in loader:
+            waveforms = waveforms.to(device).float().div_(32768.0)
+            targets = targets.to(device)
 
             # Reproduce the 3-channel features used during training.
             mel_specs = mel_transform(waveforms)
@@ -120,6 +122,7 @@ def main():
         (p for p in candidates if p and os.path.exists(p)),
         candidates[1],
     )
+    _, val_loader, test_loader = create_audiomnist_dataloaders()
     loader = val_loader if args.split == "val" else test_loader
 
     evaluate_version(model_file, version_tag, loader=loader, out_dir=args.out_dir)

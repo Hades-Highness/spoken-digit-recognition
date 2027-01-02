@@ -1,11 +1,14 @@
-# Model Card — DigitSense v4.1
+# Model Card — DigitSense v4.1 Interface Milestone
+
+> Historical frontend milestone. Model compatibility for the browser is delivered by
+> [DigitSense v5.0](model_card_v5.0.md); v4.1 itself remains a frontend-only version.
 
 | Field | Value |
 | :--- | :--- |
 | Version | **v4.1 — web interface update** |
 | Git tag | No v4.1 release tag; this is not a model release |
 | Checkpoints | None; v4.1 does not introduce or update model weights |
-| Status | Web client implemented; model compatibility work is deferred to v5.0 |
+| Status | Historical web client milestone; compatible raw-audio model delivered in v5.0 |
 | Task | Spoken digit classification, 10 classes (0–9), English |
 | Dataset | No v4.1 training run or dataset |
 | Split | Not applicable; no v4.1 model training |
@@ -31,11 +34,9 @@ pipeline in JavaScript would add unacceptable latency, especially for the
 intended keyword-spotting use.
 
 Attempts to export or wrap the existing checkpoint for raw-audio web inference
-did not produce a model that worked correctly. The decision is therefore to
-keep v4.1 frontend-only rather than claim compatibility or link the interface
-to the existing checkpoint. The next model milestone is v5.0: train a
-web-native model for raw 16 kHz audio and optimize it for low-latency ONNX
-WebAssembly inference.
+did not produce a model that worked correctly. v4.1 therefore remained
+frontend-only. The subsequent v5.0 milestone trained a new model with a
+matching raw-audio frontend for ONNX WebAssembly inference.
 
 ## Configuration
 
@@ -61,8 +62,8 @@ v1.0-v4.0 checkpoints are not compatible with this raw-audio contract.
 ## Results
 
 No v4.1 model was trained or validated. Accuracy, latency, model size, and
-per-class metrics for the web interface are therefore unavailable. The v4.0
-metrics below are not evidence of v4.1 browser performance.
+per-class metrics for the v4.1 interface are unavailable. The later v5.0
+metrics belong to that model and do not retroactively validate v4.1.
 
 ### Classification report
 
@@ -100,9 +101,8 @@ validation split.
   much latency for the intended keyword-spotting use.
 - **No v4.1 browser metrics are available.** The v4.0 test accuracy does not
   establish raw-audio or WASM accuracy, latency, or compatibility.
-- **v5.0 is the model milestone.** It will require a newly trained model that
-  accepts raw 16 kHz audio and is designed for low-latency ONNX WebAssembly
-  inference.
+- **v5.0 supersedes this compatibility gap.** See the v5.0 model card for its
+  separate training and evaluation evidence.
 - **There are no explicit silence or unknown classes.** `Unknown` is a
   client-side decision based solely on the maximum softmax confidence being
   below the configured threshold; it is not a learned class.

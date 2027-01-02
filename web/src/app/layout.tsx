@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "DigitSense v4.1 | Spoken Digit Recognition",
+  title: "DigitSense v5.0 | Spoken Digit Recognition",
   description:
     "Low-latency spoken digit recognition in the browser, powered by ONNX Runtime Web.",
 };
