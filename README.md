@@ -23,19 +23,19 @@
 
 ## Project Status
 
-DigitSense v5.0 is the current official model: a CommandSense-derived residual CNN specialized for
-digits, Silence, and Unknown. The official web application is the Next.js app in [`web/`](web/),
-which runs the v5.0 ONNX model in the browser. The GitHub release has not been published yet; it
-will be created after this branch is merged. See the [v5.0 model card](model_cards/model_card_v5.0.md)
-for model details and evaluation caveats.
+DigitSense v5.0 is the current official model: a CommandSense-derived residual CNN with 12 classes
+total (10 digits, Silence, and Unknown). The official web application is the Next.js app in
+[`web/`](web/), which runs the v5.0 ONNX model in the browser. A GitHub release/tag has not been
+published yet; release publication is planned separately. See the
+[v5.0 model card](model_cards/model_card_v5.0.md) for model details and evaluation caveats.
 
 ---
 
 ## Overview
 
 DigitSense v5.0 adapts CommandSense's residual CNN to three-channel Log-Mel, delta, and
-delta-delta features, with 12 outputs: digits 0–9, Silence, and Unknown. Its ONNX model includes
-the matching audio frontend for browser inference.
+delta-delta features, with **12 outputs total: the 10 digits (0–9), Silence, and Unknown**. Its
+ONNX model includes the matching audio frontend for browser inference.
 
 The main contribution of this repository is the documented model progression and the current,
 reproducible v5.0 training, export, and web inference pipeline.
@@ -52,14 +52,16 @@ historical model cards, and a cross-version benchmark on a common validation dat
 ### v5.0 training evaluation
 
 The completed v5.0 training run reported **99.77 % test accuracy** on a speaker/session-disjoint
-12-class test split of 3,000 examples. Its Colab history and per-class test report have not yet been
-added to the repository; see the [v5.0 model card](model_cards/model_card_v5.0.md) for details.
+test split with **12 classes total** (10 digits, Silence, and Unknown; 3,000 examples). Its Colab
+history and per-class test report have not yet been added to the repository; see the
+[v5.0 model card](model_cards/model_card_v5.0.md) for details.
 
 ### Combined v1.0–v5.0 benchmark
 
 This is the single cross-version benchmark presented in this README: 2,500 AudioMNIST validation
 clips plus 30 personal recordings, one top-1 prediction per recording. Each model uses its own
-preprocessing; there is no confidence rejection threshold.
+preprocessing; there is no confidence rejection threshold. Because every target is a digit, v5.0
+Silence or Unknown predictions count as incorrect.
 
 ![Combined AudioMNIST and personal-recording benchmark for DigitSense v1.0–v5.0](models_data/benchmark_v1_v5/accuracy_comparison.png)
 
@@ -87,7 +89,7 @@ and the caveats that apply to its numbers.
 | v3.2 | [model_card_v3.2.md](model_cards/model_card_v3.2.md) | Dynamic features and temporal resolution |
 | v4.0 | [model_card_v4.0.md](model_cards/model_card_v4.0.md) | Historical model release: 16 kHz, 50/5/5 speaker split |
 | v4.1 | [model_card_v4.1.md](model_cards/model_card_v4.1.md) | Historical browser interface milestone; model compatibility delivered in v5.0 |
-| **v5.0** | [model_card_v5.0.md](model_cards/model_card_v5.0.md) | **Current official model**: 12 classes, CommandSense-compatible frontend |
+| **v5.0** | [model_card_v5.0.md](model_cards/model_card_v5.0.md) | **Current official model**: 12 total classes (10 digits + Silence + Unknown) |
 
 Cards with completed training link back to the four artifacts in `models_data/model_v<version>/`: `report_v*.txt`
 (per-class precision / recall / F1), `history_v*.json` (per-epoch accuracy and loss), `curve_v*.png`
@@ -102,7 +104,7 @@ flowchart LR
     A["Microphone or audio file"] --> B["Mono, 16 kHz<br/>one-second audio windows"]
     B --> C["ONNX frontend<br/>Log-Mel + Δ + Δ²"]
     C --> D["CommandSense-derived<br/>residual CNN"]
-    D --> E["12 outputs<br/>digits + Silence + Unknown"]
+    D --> E["12 classes total<br/>10 digits + Silence + Unknown"]
 ```
 
 ### v5.0 audio and feature specification
@@ -116,7 +118,7 @@ flowchart LR
 | `hop_length` | 256 |
 | Feature channels | Log-Mel, delta, delta-delta |
 | Architecture | CommandSense-derived residual CNN |
-| Classes | 10 digits, Silence, Unknown |
+| Classes | 12 total: 10 digits, Silence, Unknown |
 
 The v5.0 ONNX graph accepts raw audio and embeds the matching feature frontend, so the Next.js app
 does not need a Python inference server.
@@ -331,8 +333,8 @@ training/export pipeline and combined benchmark can be run when their dependenci
 and local datasets are available. Run `python benchmarks/benchmark_models.py` to regenerate the
 benchmark outputs; it does not train models or download datasets. The reported v5.0 training-test
 score comes from the Colab run; its full history and per-class report still need to be added for
-independent auditing. The GitHub release and downloadable release assets will be published after
-the branch is merged.
+independent auditing. A formal GitHub release/tag has not been published yet; it is planned
+separately. The checkpoint and ONNX model files are already tracked in this repository.
 
 **Known gaps and limitations:**
 
@@ -362,9 +364,10 @@ the branch is merged.
       opset-17 ONNX export path for browser/WASM inference.
 - [x] Add the combined v1.0–v5.0 benchmark script and results for AudioMNIST validation plus
       personal recordings.
-- [ ] Add a screenshot or short GIF of the web interface to the README and to
-      [Web app](#web-app).
-- [ ] Add a smoke-test suite and a CI workflow (lint, `python model.py`, one training batch).
+- [x] Add screenshots of Listen Mode, Analyze Mode, Model Info, and Settings to the
+      [Web app](#web-app) section.
+- [x] Add focused tests for the dataset, v5.0 frontend/inference, and cross-version benchmark.
+- [ ] Add a CI workflow to run lint, tests, and a training smoke test.
 - [ ] Pin dependency versions, or add a `pyproject.toml` / lock file.
 - [ ] Record the hardware used and the wall-clock training time per version.
 - [ ] Publish a v5.0 GitHub release/tag with the checkpoint, ONNX models, and full test artifacts.

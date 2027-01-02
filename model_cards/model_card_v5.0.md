@@ -11,8 +11,8 @@
 | Split | AudioMNIST speaker-disjoint; LibriSpeech speaker-disjoint; CHiME-3 session-disjoint |
 | Input | Mono raw audio, 16 kHz, one-second windows |
 | Frontend | CommandSense-compatible log-mel + Δ + Δ², `n_fft=1024`, `hop_length=256`, 64 mel bins |
-| Architecture | CommandSense-derived residual CNN adapted for DigitSense's 12 outputs |
-| Checkpoint | `models/digitsense_v5.0.pth` (generated training artifact; not tracked in the source commit) |
+| Architecture | CommandSense-derived residual CNN adapted for 12 total classes |
+| Checkpoint | `models/digitsense_v5.0.pth` (committed model artifact) |
 | Browser ONNX | `web/public/models/DigitSense_v5.0-shared-frontend.onnx` |
 | Test accuracy | **99.77 % reported** on the 12-class test split (3,000 examples; 250 per class) |
 | Best validation accuracy | **100.00 % reported** during training |
@@ -58,8 +58,8 @@ the run.
 
 The exact Colab history, per-class classification report, and confusion matrix have not yet been
 added to the repository. Treat these metrics as a single-run result, not a multi-seed estimate.
-The training/export pipeline has focused tests, but these specific trained weights and ONNX files
-must be attached as release assets or otherwise distributed before a fresh clone can use them.
+The trained checkpoint and ONNX exports are tracked in the repository; a separate GitHub release
+and release assets have not yet been published.
 
 The cross-version benchmark combines 2,500 AudioMNIST validation clips and 30 personal recordings
 into one score per model, using each version's preprocessing and top-1 argmax without a rejection
